@@ -38,6 +38,8 @@ public sealed class FakeProcessMemory : IProcessMemory
     /// <summary>Addresses where WriteCode reports that a thread is in the way.</summary>
     public HashSet<ulong> BusyCode { get; } = [];
 
+    public Action? BeforeRead { get; set; }
+
     public Action? BeforeWriteCode { get; set; }
 
     public Action? BeforeWrite { get; set; }
@@ -77,6 +79,7 @@ public sealed class FakeProcessMemory : IProcessMemory
 
     public bool TryRead(nuint address, Span<byte> destination)
     {
+        BeforeRead?.Invoke();
         byte[] buffer = new byte[destination.Length];
         lock (_lock)
         {

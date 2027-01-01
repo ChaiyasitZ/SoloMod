@@ -200,6 +200,26 @@ public sealed class GameConnectorTests : IAsyncLifetime
         Assert.Equal(Attached, _connector.State);
     }
 
+    /// <summary>The user saw the question for a process that is gone by now.</summary>
+    [Fact]
+    public async Task ConfirmationForAnotherProcess_IsRefused()
+    {
+        Assert.Null(_connector.FoundProcessId);
+        _processes.Run([42]);
+        NextSearch();
+        Assert.Equal(42, _connector.FoundProcessId);
+        _processes.Run([43]);
+        NextSearch();
+
+        await Assert.ThrowsAsync<InvalidOperationException>(
+            () => _connector.ConfirmSinglePlayerAsync(42, CancellationToken.None));
+
+        Assert.Equal(AwaitingConfirmation, _connector.State);
+        Assert.Empty(_requests);
+        await _connector.ConfirmSinglePlayerAsync(43, CancellationToken.None);
+        Assert.Equal(43, Assert.Single(_requests).ProcessId);
+    }
+
     /// <summary>Windows gives the number of a closed process to a new one.</summary>
     [Fact]
     public async Task SameIdWithAnotherStartTime_IsAnotherProcess()
@@ -236,7 +256,7 @@ public sealed class GameConnectorTests : IAsyncLifetime
         for (int i = 1; i <= 100; i++)
         {
             using var cancel = new CancellationTokenSource();
-            Task confirm = _connector.ConfirmSinglePlayerAsync(cancel.Token);
+            Task confirm = _connector.ConfirmSinglePlayerAsync(_connector.FoundProcessId ?? 0, cancel.Token);
             WaitFor(() => _requests.Count == i);
             await cancel.CancelAsync();
             await Assert.ThrowsAnyAsync<OperationCanceledException>(() => confirm);
@@ -332,7 +352,7 @@ public sealed class GameConnectorTests : IAsyncLifetime
         };
         _processes.Run([42]);
         NextSearch();
-        Task confirm = _connector.ConfirmSinglePlayerAsync(cancel.Token);
+        Task confirm = _connector.ConfirmSinglePlayerAsync(_connector.FoundProcessId ?? 0, cancel.Token);
 
         await cancel.CancelAsync();
 
@@ -347,7 +367,7 @@ public sealed class GameConnectorTests : IAsyncLifetime
         NextSearch();
 
         await Assert.ThrowsAnyAsync<OperationCanceledException>(
-            () => _connector.ConfirmSinglePlayerAsync(new CancellationToken(canceled: true)));
+            () => _connector.ConfirmSinglePlayerAsync(_connector.FoundProcessId ?? 0, new CancellationToken(canceled: true)));
 
         Assert.Empty(_requests);
         Assert.Equal(AwaitingConfirmation, _connector.State);
@@ -361,7 +381,7 @@ public sealed class GameConnectorTests : IAsyncLifetime
         _attach = _ => attached.Task;
         _processes.Run([42]);
         NextSearch();
-        Task confirm = _connector.ConfirmSinglePlayerAsync(cancel.Token);
+        Task confirm = _connector.ConfirmSinglePlayerAsync(_connector.FoundProcessId ?? 0, cancel.Token);
         WaitFor(() => _requests.Count == 1);
 
         await cancel.CancelAsync();
@@ -466,7 +486,7 @@ public sealed class GameConnectorTests : IAsyncLifetime
 
     private void NextSearch() => _time.Advance(TimeSpan.FromSeconds(1));
 
-    private Task ConfirmAsync() => _connector.ConfirmSinglePlayerAsync(CancellationToken.None);
+    private Task ConfirmAsync() => _connector.ConfirmSinglePlayerAsync(_connector.FoundProcessId ?? 0, CancellationToken.None);
 
     private async Task ConnectAsync()
     {

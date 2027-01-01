@@ -120,8 +120,20 @@ public sealed class GameConnector : IAsyncDisposable
         }
     }
 
+    /// <summary>The process that a confirmation would be for. Null while no game is found.</summary>
+    public int? FoundProcessId
+    {
+        get
+        {
+            lock (_lock)
+            {
+                return _process?.Id;
+            }
+        }
+    }
+
     /// <summary>
-    /// The cheats whose code is still in the game after it was blocked. Unless this is empty, the game has to be
+    /// The cheats whose code is still in the game after it was blocked, or after this was disposed. Unless this is empty, the game has to be
     /// restarted before it can be attached again, because a new session would not know that they are on.
     /// </summary>
     public IReadOnlyList<string> PatchesLeft
@@ -149,15 +161,16 @@ public sealed class GameConnector : IAsyncDisposable
     /// Call this only when the user has just confirmed that they play alone and offline. Attaches once and completes
     /// when that succeeded or failed; the result is the <see cref="State"/>.
     /// </summary>
-    public async Task ConfirmSinglePlayerAsync(CancellationToken ct)
+    /// <param name="processId">The <see cref="FoundProcessId"/> that the user was asked about.</param>
+    public async Task ConfirmSinglePlayerAsync(int processId, CancellationToken ct)
     {
         Task attaching;
         lock (_lock)
         {
             ObjectDisposedException.ThrowIf(_disposed, this);
-            if (_process is not { Id: var processId } || _state is ConnectionState.Attaching or ConnectionState.Attached)
+            if (_process?.Id != processId || _state is ConnectionState.Attaching or ConnectionState.Attached)
             {
-                throw new InvalidOperationException($"There is nothing to confirm in the state {_state}.");
+                throw new InvalidOperationException($"There is nothing to confirm for process {processId} in the state {_state}.");
             }
 
             if (_patchesLeft.Count > 0)
@@ -496,7 +509,11 @@ public sealed class GameConnector : IAsyncDisposable
 
         CloseSession();
         _process = null;
-        _patchesLeft = [];
+        if (!_disposed)
+        {
+            _patchesLeft = [];
+        }
+
         SetState(ConnectionState.Waiting);
     }
 
@@ -537,9 +554,18 @@ public sealed class GameConnector : IAsyncDisposable
             }
         }
 
-        foreach (string id in session.ActivePatches)
+        IReadOnlyList<string> left = session.ActivePatches;
+        foreach (string id in left)
         {
             _log.Write(LogLevel.Error, $"{Profile.Title}: the code changed by \"{id}\" could not be put back.");
+        }
+
+        lock (_lock)
+        {
+            if (_disposed)
+            {
+                _patchesLeft = [.. _patchesLeft.Union(left)];
+            }
         }
     }
 

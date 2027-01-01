@@ -31,7 +31,7 @@ public sealed class GameConnectorIntegrationTests : IDisposable
             var watch = Stopwatch.StartNew();
             WaitFor(connector, ConnectionState.AwaitingConfirmation, TimeSpan.FromSeconds(2));
             Assert.Null(connector.Cheats);
-            await connector.ConfirmSinglePlayerAsync(CancellationToken.None);
+            await connector.ConfirmSinglePlayerAsync(game.ProcessId, CancellationToken.None);
             Assert.Equal(ConnectionState.Attached, connector.State);
             Assert.True(watch.Elapsed < TimeSpan.FromSeconds(3), $"Attached after {watch.Elapsed}.");
 

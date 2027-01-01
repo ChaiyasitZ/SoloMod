@@ -120,7 +120,7 @@ public sealed class HotkeyDesktopTests(DesktopFixture desktop, ITestOutputHelper
         _service.Watch(_connector);
         _connector.Start();
         WaitFor(() => _connector.State == ConnectionState.AwaitingConfirmation);
-        await _connector.ConfirmSinglePlayerAsync(CancellationToken.None);
+        await _connector.ConfirmSinglePlayerAsync(Game.ProcessId, CancellationToken.None);
     }
 
     public async Task DisposeAsync()

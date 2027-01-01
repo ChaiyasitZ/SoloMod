@@ -434,7 +434,7 @@ public sealed class HotkeyServiceTests : IAsyncLifetime
         {
             _processes.Run([Id]);
             _time.Advance(TimeSpan.FromSeconds(1));
-            await Connector.ConfirmSinglePlayerAsync(CancellationToken.None);
+            await Connector.ConfirmSinglePlayerAsync(Id, CancellationToken.None);
         }
 
         public void Close()

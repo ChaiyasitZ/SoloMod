@@ -17,6 +17,8 @@ public sealed class FakeHotkeyDevice : IHotkeyDevice
 
     public int ForegroundProcessId { get; set; }
 
+    public bool IsDisposed { get; private set; }
+
     public bool IsNumLockOn { get; private set; } = true;
 
     /// <summary>Hotkeys that belong to another program.</summary>
@@ -85,7 +87,5 @@ public sealed class FakeHotkeyDevice : IHotkeyDevice
         }
     });
 
-    public void Dispose()
-    {
-    }
+    public void Dispose() => IsDisposed = true;
 }

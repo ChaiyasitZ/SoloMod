@@ -187,5 +187,5 @@ public sealed class GameConnectorReloadTests : IAsyncLifetime
 
     private void NextSearch() => _time.Advance(TimeSpan.FromSeconds(1));
 
-    private Task ConfirmAsync() => _connector.ConfirmSinglePlayerAsync(CancellationToken.None);
+    private Task ConfirmAsync() => _connector.ConfirmSinglePlayerAsync(_connector.FoundProcessId ?? 0, CancellationToken.None);
 }

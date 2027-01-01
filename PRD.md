@@ -68,6 +68,8 @@ Desktop app บน Windows x64 สำหรับเปิด-ปิดฟัง
 - `Attaching` คือพบ process แล้วแต่ module ยังไม่พร้อม ให้ลองใหม่ทุก 250 ms นานสุด 30 วินาที
 - ขอสิทธิ์ handle เฉพาะ `PROCESS_VM_READ | PROCESS_VM_WRITE | PROCESS_VM_OPERATION | PROCESS_QUERY_INFORMATION | SYNCHRONIZE` ห้ามใช้ `PROCESS_ALL_ACCESS`
 - ระบุตัว process ด้วย PID **และ** เวลาเริ่ม เพราะ Windows นำ PID กลับมาใช้ซ้ำ
+- สอง Profile ใช้ `process_name` เดียวกันได้ แต่ process หนึ่งเชื่อมต่อได้ทีละ Profile เดียว
+- คำยืนยันเล่นคนเดียวผูกกับ PID ที่ผู้ใช้เห็นตอนถูกถาม ถ้าเกมเปิดใหม่แล้วต้องถามใหม่
 - ถูกปฏิเสธสิทธิ์ (error 5) ให้เสนอเปิดแอปใหม่แบบ Admin โดยไม่ทำเองอัตโนมัติ
 
 **เกณฑ์ผ่าน**

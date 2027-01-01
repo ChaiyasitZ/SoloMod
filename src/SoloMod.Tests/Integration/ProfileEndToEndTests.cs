@@ -36,7 +36,7 @@ public sealed class ProfileEndToEndTests : IAsyncLifetime
             new SingleProcessList { ProcessId = _game.ProcessId }, _log, TimeProvider.System);
         _connector.Start();
         WaitFor(() => _connector.State == ConnectionState.AwaitingConfirmation);
-        await _connector.ConfirmSinglePlayerAsync(CancellationToken.None);
+        await _connector.ConfirmSinglePlayerAsync(_game.ProcessId, CancellationToken.None);
         Assert.Equal(ConnectionState.Attached, _connector.State);
     }
 
