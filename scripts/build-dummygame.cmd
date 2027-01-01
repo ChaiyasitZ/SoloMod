@@ -17,7 +17,7 @@ set "OUT=%ROOT%\artifacts\dummygame"
 if not exist "%OUT%" mkdir "%OUT%"
 ml64 /nologo /c /W3 /WX /Fo"%OUT%\stub.obj" "%ROOT%\src\DummyGame\stub.asm"
 if errorlevel 1 exit /b 1
-cl /nologo /std:c++17 /EHsc /O2 /MT /W4 /WX "%ROOT%\src\DummyGame\main.cpp" "%OUT%\stub.obj" /Fo"%OUT%\main.obj" /Fe"%OUT%\DummyGame.exe" /link /INCREMENTAL:NO /OPT:NOICF
+cl /nologo /std:c++17 /EHsc /O2 /MT /W4 /WX "%ROOT%\src\DummyGame\main.cpp" "%ROOT%\src\DummyGame\window.cpp" "%OUT%\stub.obj" /Fo"%OUT%\\" /Fe"%OUT%\DummyGame.exe" /link /INCREMENTAL:NO /OPT:NOICF user32.lib gdi32.lib d3d11.lib
 exit /b %errorlevel%
 
 :no_msvc

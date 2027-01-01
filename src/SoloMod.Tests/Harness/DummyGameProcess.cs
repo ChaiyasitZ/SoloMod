@@ -8,7 +8,8 @@ namespace SoloMod.Tests.Harness;
 public sealed record DummyInfo(int Pid, nuint ModuleBase, nuint WorldRva, nuint DamageRva, nuint[] DuplicateRvas);
 
 public sealed record DummyStatus(
-    bool Loaded, float Hp, int Gold, double Stamina, long Xp, byte Level, nuint StatsAddress, long HammerCount);
+    bool Loaded, float Hp, int Gold, double Stamina, long Xp, byte Level, nuint StatsAddress, long HammerCount,
+    bool Fullscreen, long KeyCount, uint LastKey);
 
 /// <summary>Starts DummyGame.exe and talks to it over stdin/stdout, one JSON line per command.</summary>
 public sealed class DummyGameProcess : IDisposable
@@ -65,7 +66,10 @@ public sealed class DummyGameProcess : IDisposable
             json.GetProperty("xp").GetInt64(),
             json.GetProperty("level").GetByte(),
             Address(json.GetProperty("stats_address")),
-            json.GetProperty("hammer_count").GetInt64());
+            json.GetProperty("hammer_count").GetInt64(),
+            json.GetProperty("fullscreen").GetBoolean(),
+            json.GetProperty("key_count").GetInt64(),
+            json.GetProperty("last_key").GetUInt32());
     }
 
     public void Exit()

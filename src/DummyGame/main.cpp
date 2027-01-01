@@ -1,5 +1,7 @@
 // A fake single-player game used as the target for SoloMod integration tests.
 // Reads one command per line from stdin and answers with one JSON line on stdout.
+#include "window.h"
+
 #include <windows.h>
 
 #include <atomic>
@@ -165,14 +167,16 @@ static void ReplyInfo()
 static void ReplyStatus()
 {
     World* world = g_world;
+    const WindowStatus window = GetWindowStatus();
     const Stats empty{};
     const Stats* stats = world != nullptr ? world->player->stats : &empty;
     std::printf(
         "{\"loaded\":%s,\"hp\":%.9g,\"gold\":%" PRId32 ",\"stamina\":%.17g,\"xp\":%" PRId64
-        ",\"level\":%u,\"stats_address\":\"0x%" PRIxPTR "\",\"hammer_count\":%" PRId64 "}\n",
+        ",\"level\":%u,\"stats_address\":\"0x%" PRIxPTR "\",\"hammer_count\":%" PRId64
+        ",\"fullscreen\":%s,\"key_count\":%" PRId64 ",\"last_key\":%u}\n",
         world != nullptr ? "true" : "false", stats->hp, stats->gold, stats->stamina, stats->xp,
         static_cast<unsigned>(stats->level), world != nullptr ? reinterpret_cast<std::uintptr_t>(stats) : 0,
-        g_hammer_count.load());
+        g_hammer_count.load(), window.fullscreen ? "true" : "false", window.key_count, window.last_key);
 }
 
 int main()
@@ -252,6 +256,25 @@ int main()
                 ok = false;
             }
         }
+        else if (command == "window")
+        {
+            std::string action;
+            input >> action;
+            unsigned long process_id = 0;
+            if (action == "close")
+            {
+                CloseGameWindow();
+            }
+            else if (action == "show")
+            {
+                ok = static_cast<bool>(input >> process_id) && ShowGameWindow(process_id);
+            }
+            else
+            {
+                ok = (action == "borderless" || action == "fullscreen") &&
+                     OpenGameWindow(action == "fullscreen" ? WindowMode::Fullscreen : WindowMode::Borderless);
+            }
+        }
         else if (command == "churn")
         {
             ok = churners.empty();
@@ -290,6 +313,7 @@ int main()
         churner.join();
     }
 
+    CloseGameWindow();
     Unload();
     return 0;
 }
