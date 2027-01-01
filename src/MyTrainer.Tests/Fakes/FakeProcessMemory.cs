@@ -1,0 +1,108 @@
+using System.Buffers.Binary;
+using MyTrainer.Core.Memory;
+
+namespace MyTrainer.Tests.Fakes;
+
+/// <summary>In-memory stand-in for a game process. Addresses that belong to no region are unreadable.</summary>
+public sealed class FakeProcessMemory : IProcessMemory
+{
+    private sealed record Region(ulong Base, byte[] Data, bool Readable, bool Executable);
+
+    private readonly List<Region> _regions = [];
+    private readonly Lock _lock = new();
+
+    public int ProcessId { get; set; } = 1234;
+
+    public DateTime StartTimeUtc { get; set; } = new(2027, 1, 1, 0, 0, 0, DateTimeKind.Utc);
+
+    public bool HasExited { get; set; }
+
+    public int ReadCount { get; private set; }
+
+    public void AddRegion(ulong address, int size, bool readable = true, bool executable = false) =>
+        _regions.Add(new Region(address, new byte[size], readable, executable));
+
+    public void Poke(ulong address, params byte[] data)
+    {
+        lock (_lock)
+        {
+            Assert.True(Copy(address, data.Length, (region, offset, index, count) =>
+                data.AsSpan(index, count).CopyTo(region.Data.AsSpan(offset))));
+        }
+    }
+
+    public void PokePointer(ulong address, ulong value)
+    {
+        byte[] bytes = new byte[8];
+        BinaryPrimitives.WriteUInt64LittleEndian(bytes, value);
+        Poke(address, bytes);
+    }
+
+    public byte[] Peek(ulong address, int length)
+    {
+        byte[] result = new byte[length];
+        lock (_lock)
+        {
+            Assert.True(Copy(address, length, (region, offset, index, count) =>
+                region.Data.AsSpan(offset, count).CopyTo(result.AsSpan(index))));
+        }
+
+        return result;
+    }
+
+    public bool TryRead(nuint address, Span<byte> destination)
+    {
+        byte[] buffer = new byte[destination.Length];
+        lock (_lock)
+        {
+            ReadCount++;
+            bool readable = true;
+            bool found = Copy(address, buffer.Length, (region, offset, index, count) =>
+            {
+                readable &= region.Readable;
+                region.Data.AsSpan(offset, count).CopyTo(buffer.AsSpan(index));
+            });
+            if (HasExited || !found || !readable)
+            {
+                return false;
+            }
+        }
+
+        buffer.CopyTo(destination);
+        return true;
+    }
+
+    public bool TryWrite(nuint address, ReadOnlySpan<byte> source) => throw new NotImplementedException();
+
+    public void WriteCode(nuint address, ReadOnlySpan<byte> expected, ReadOnlySpan<byte> replacement) =>
+        throw new NotImplementedException();
+
+    public IReadOnlyList<ModuleInfo> GetModules() => throw new NotImplementedException();
+
+    public IReadOnlyList<MemoryRegion> GetRegions(nuint start, nuint size) => throw new NotImplementedException();
+
+    public void Dispose()
+    {
+    }
+
+    private bool Copy(ulong address, int length, Action<Region, int, int, int> visit)
+    {
+        int done = 0;
+        while (done < length)
+        {
+            ulong current = address + (ulong)done;
+            Region? region = _regions.Find(r => current >= r.Base && current < r.Base + (ulong)r.Data.Length);
+            if (region is null)
+            {
+                return false;
+            }
+
+            int offset = (int)(current - region.Base);
+            int count = Math.Min(length - done, region.Data.Length - offset);
+            visit(region, offset, done, count);
+            done += count;
+        }
+
+        return true;
+    }
+}
