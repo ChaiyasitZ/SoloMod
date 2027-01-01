@@ -2,5 +2,6 @@
   <Folder Name="/src/">
     <Project Path="src/SoloMod.Core/SoloMod.Core.csproj" />
     <Project Path="src/SoloMod.Tests/SoloMod.Tests.csproj" />
+    <Project Path="src/SoloMod.UI/SoloMod.UI.csproj" />
   </Folder>
 </Solution>
