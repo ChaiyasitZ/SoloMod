@@ -140,6 +140,34 @@ public sealed class GameConnectorReloadTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task ProfileReplaced_IsRaisedOnlyOnSuccess()
+    {
+        int replaced = 0;
+        _connector.ProfileReplaced += () => replaced++;
+        await ConfirmAsync();
+        await EnableAsync(_connector.Cheats!, "health");
+        _game.Memory.BusyCode.Add(Code);
+        await _connector.ReplaceProfileAsync(New);
+        Assert.Equal(0, replaced);
+
+        _game.Memory.BusyCode.Clear();
+        await _connector.ReplaceProfileAsync(New);
+        Assert.Equal(1, replaced);
+    }
+
+    [Fact]
+    public async Task ProcessId_IsKnownOnlyWhileAttached()
+    {
+        Assert.Null(_connector.ProcessId);
+        await ConfirmAsync();
+        Assert.Equal(42, _connector.ProcessId);
+
+        _processes.Run([]);
+        NextSearch();
+        Assert.Null(_connector.ProcessId);
+    }
+
+    [Fact]
     public async Task ProfileOfAnotherGame_Throws() =>
         await Assert.ThrowsAsync<ArgumentException>(() => _connector.ReplaceProfileAsync(New with { GameId = "other" }));
 

@@ -78,7 +78,24 @@ public sealed class GameConnector : IAsyncDisposable
     /// <summary>Raised in order, one at a time, on a background thread or on the thread that confirms.</summary>
     public event Action<ConnectionState>? StateChanged;
 
+    /// <summary>
+    /// Raised after the profile was replaced while the state may have stayed the same. There are new <see cref="Cheats"/>.
+    /// </summary>
+    public event Action? ProfileReplaced;
+
     public GameProfile Profile { get; private set; }
+
+    /// <summary>Null unless the state is <see cref="ConnectionState.Attached"/>.</summary>
+    public int? ProcessId
+    {
+        get
+        {
+            lock (_lock)
+            {
+                return _session is null ? null : _processId;
+            }
+        }
+    }
 
     public ConnectionState State
     {
@@ -205,6 +222,18 @@ public sealed class GameConnector : IAsyncDisposable
                     ? $"{profile.Title}: the profile was loaded again."
                     : $"{profile.Title}: the old profile stays, because these cheats are still on: {string.Join(", ", left)}.");
             RaiseStateChanges();
+            if (left.Count == 0)
+            {
+                try
+                {
+                    ProfileReplaced?.Invoke();
+                }
+                catch (Exception error)
+                {
+                    Trace.TraceError($"A profile handler failed: {error}");
+                }
+            }
+
             return left;
         }
     }

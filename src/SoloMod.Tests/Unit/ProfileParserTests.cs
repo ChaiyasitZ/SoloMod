@@ -213,6 +213,20 @@ public sealed class ProfileParserTests
     }
 
     [Theory]
+    [InlineData("Shift+NumPad1", false)]
+    [InlineData("Ctrl+Shift+NumPad1", false)]
+    [InlineData("Ctrl+NumPad1", true)]
+    [InlineData("Alt+NumPad1", true)]
+    [InlineData("Shift+F1", true)]
+    public void ShiftWithTheNumPad_IsLeftOutWithAWarning(string text, bool works)
+    {
+        ParsedProfile parsed = ProfileParser.Parse(FileName, Change("cheats[0].hotkey", $"\"{text}\""));
+
+        Assert.Equal(works, parsed.Profile!.Cheats[0].Hotkey is not null);
+        Assert.Equal(works ? [] : ["cheats[0].hotkey"], parsed.Warnings.Select(w => w.Field));
+    }
+
+    [Theory]
     [InlineData("{\n  \"schema_version\": 1,\n  oops\n}", "line 3")]
     [InlineData("", "line 1")]
     public void BrokenJson_IsOneErrorWithTheLine(string json, string line)

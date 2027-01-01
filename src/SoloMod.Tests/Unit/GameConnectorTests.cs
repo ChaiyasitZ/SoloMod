@@ -29,8 +29,9 @@ public sealed class GameConnectorTests : IAsyncLifetime
         _attach = _ => Task.FromResult(_game.Session);
         _connector = new GameConnector(Profile, _processes, _log, _time, (request, ct) =>
         {
-            _requests.Enqueue(request);
-            return _attach(ct);
+            Task<TrainerSession> attaching = _attach(ct);
+            _requests.Enqueue(request); // Last, because tests wait for it before they look at what _attach did.
+            return attaching;
         });
         _connector.StateChanged += _states.Enqueue;
         _connector.Start();

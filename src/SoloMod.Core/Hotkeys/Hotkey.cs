@@ -27,6 +27,8 @@ public readonly record struct Hotkey(HotkeyModifiers Modifiers, int VirtualKey)
         .. Enumerable.Range(0, 10).Select(i => ($"NumPad{i}", FirstNumPadKey + i)),
     ];
 
+    public bool IsNumPad => VirtualKey is >= FirstNumPadKey and < FirstNumPadKey + 10;
+
     /// <summary>Reads any number of modifiers followed by one key, separated by "+".</summary>
     public static bool TryParse(string text, out Hotkey hotkey)
     {
