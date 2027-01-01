@@ -12,6 +12,15 @@ public enum HotkeyModifiers
     Shift = 4,
 }
 
+public enum HotkeyProblem
+{
+    None,
+    UnsupportedKey,
+
+    /// <summary>Windows turns it into another key while NumLock is on, so it would never arrive.</summary>
+    ShiftWithNumPad,
+}
+
 /// <summary>A key such as "F1" or "Ctrl+NumPad1". F12 is left out because Windows reserves it for debuggers.</summary>
 public readonly record struct Hotkey(HotkeyModifiers Modifiers, int VirtualKey)
 {
@@ -28,6 +37,18 @@ public readonly record struct Hotkey(HotkeyModifiers Modifiers, int VirtualKey)
     ];
 
     public bool IsNumPad => VirtualKey is >= FirstNumPadKey and < FirstNumPadKey + 10;
+
+    /// <summary>Checks that a hotkey can really work. <see cref="TryParse"/> only checks that it can be written down.</summary>
+    public static HotkeyProblem TryCreate(HotkeyModifiers modifiers, int virtualKey, out Hotkey hotkey)
+    {
+        var candidate = new Hotkey(modifiers, virtualKey);
+        HotkeyProblem problem =
+            Array.TrueForAll(KeyNames, k => k.VirtualKey != virtualKey) ? HotkeyProblem.UnsupportedKey
+            : candidate.IsNumPad && modifiers.HasFlag(HotkeyModifiers.Shift) ? HotkeyProblem.ShiftWithNumPad
+            : HotkeyProblem.None;
+        hotkey = problem == HotkeyProblem.None ? candidate : default;
+        return problem;
+    }
 
     /// <summary>Reads any number of modifiers followed by one key, separated by "+".</summary>
     public static bool TryParse(string text, out Hotkey hotkey)

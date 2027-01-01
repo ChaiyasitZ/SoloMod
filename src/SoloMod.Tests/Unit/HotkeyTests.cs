@@ -35,4 +35,20 @@ public sealed class HotkeyTests
     [InlineData("F1+Ctrl")]
     [InlineData("")]
     public void TryParse_Unsupported(string text) => Assert.False(Hotkey.TryParse(text, out _));
+
+    [Theory]
+    [InlineData(HotkeyModifiers.None, 0x70, HotkeyProblem.None)] // F1
+    [InlineData(HotkeyModifiers.Shift, 0x7A, HotkeyProblem.None)] // F11
+    [InlineData(HotkeyModifiers.Control | HotkeyModifiers.Alt, 0x69, HotkeyProblem.None)] // NumPad9
+    [InlineData(HotkeyModifiers.None, 0x7B, HotkeyProblem.UnsupportedKey)] // F12
+    [InlineData(HotkeyModifiers.None, 0x41, HotkeyProblem.UnsupportedKey)] // A
+    [InlineData(HotkeyModifiers.Control, 0xA2, HotkeyProblem.UnsupportedKey)] // Only Ctrl
+    [InlineData(HotkeyModifiers.Shift, 0x61, HotkeyProblem.ShiftWithNumPad)]
+    [InlineData(HotkeyModifiers.Shift | HotkeyModifiers.Control, 0x61, HotkeyProblem.ShiftWithNumPad)]
+    public void TryCreate(HotkeyModifiers modifiers, int key, HotkeyProblem expected)
+    {
+        Assert.Equal(expected, Hotkey.TryCreate(modifiers, key, out Hotkey hotkey));
+
+        Assert.Equal(expected == HotkeyProblem.None ? new Hotkey(modifiers, key) : default, hotkey);
+    }
 }

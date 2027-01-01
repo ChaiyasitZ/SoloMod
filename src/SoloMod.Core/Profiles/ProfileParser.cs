@@ -159,7 +159,7 @@ public static class ProfileParser
             }
 
             Hotkey? hotkey = ReadHotkey(cheatFields);
-            if (hotkey is { IsNumPad: true } numPad && numPad.Modifiers.HasFlag(HotkeyModifiers.Shift))
+            if (hotkey is { } numPad && Hotkey.TryCreate(numPad.Modifiers, numPad.VirtualKey, out _) == HotkeyProblem.ShiftWithNumPad)
             {
                 // With NumLock on, Windows turns Shift+NumPad1 into End, so the hotkey would never arrive.
                 warnings.Add(cheatFields.Message("hotkey", $"{numPad} cannot work in Windows. Use Ctrl or Alt, or an F key."));

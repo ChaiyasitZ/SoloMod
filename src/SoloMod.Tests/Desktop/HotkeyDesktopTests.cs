@@ -5,6 +5,7 @@ using SoloMod.Core.Hotkeys;
 using SoloMod.Core.Memory;
 using SoloMod.Core.Profiles;
 using SoloMod.Core.Sessions;
+using SoloMod.Core.Settings;
 using SoloMod.Tests.Fakes;
 using SoloMod.Tests.Harness;
 using Xunit.Abstractions;
@@ -113,7 +114,8 @@ public sealed class HotkeyDesktopTests(DesktopFixture desktop, ITestOutputHelper
         _connector = new GameConnector(
             profile, new SessionOptions(_directory.File("journal.json")) { ProcessNames = new FakeProcessNameSource() },
             new SingleProcessList { ProcessId = Game.ProcessId }, _log, TimeProvider.System);
-        _service = new HotkeyService(_device, _sounds, _log);
+        _service = new HotkeyService(
+            _device, _sounds, _log, new UserSettings(_directory.File("settings.json"), _log));
         _service.Triggered += (_, _, result) => _triggered.Enqueue((result, Stopwatch.GetTimestamp()));
         _service.Watch(_connector);
         _connector.Start();

@@ -115,15 +115,16 @@ public sealed class CheatRunner
     }
 
     /// <summary>
-    /// What a hotkey does: switches the cheat to its other state, or writes the default value once. A freeze whose value is
+    /// What a hotkey does: switches the cheat to its other state, or writes the value once. A freeze whose value is
     /// not available stays off, because whoever presses a key in a game cannot see that it would only wait.
     /// </summary>
-    public async Task<TriggerResult> TriggerAsync(string cheatId, CancellationToken ct)
+    /// <param name="value">For cheats with a value. Null means the default of the profile.</param>
+    public async Task<TriggerResult> TriggerAsync(string cheatId, GameValue? value, CancellationToken ct)
     {
         Cheat cheat = Find(cheatId);
-        if (cheat is ValueCheat { Mode: ValueMode.Set } value)
+        if (cheat is ValueCheat { Mode: ValueMode.Set } set)
         {
-            PointerStatus status = await SetAsync(cheatId, value.Range.Default, ct).ConfigureAwait(false);
+            PointerStatus status = await SetAsync(cheatId, value ?? set.Range.Default, ct).ConfigureAwait(false);
             return status == PointerStatus.Ok ? TriggerResult.Applied : TriggerResult.Failed;
         }
 
@@ -142,7 +143,7 @@ public sealed class CheatRunner
             await (cheat switch
             {
                 PatchCheat patch => EnablePatchAsync(patch, ct),
-                ValueCheat freeze => EnableFreezeAsync(freeze, freeze.Range.Default, ct),
+                ValueCheat freeze => EnableFreezeAsync(freeze, value ?? freeze.Range.Default, ct),
                 _ => throw new ArgumentException($"\"{cheatId}\" cannot be switched on.", nameof(cheatId)),
             }).ConfigureAwait(false);
             return TriggerResult.On;
@@ -150,12 +151,12 @@ public sealed class CheatRunner
     }
 
     /// <summary>
-    /// Searches the patterns of all cheats with a hotkey, so that the first press does not have to wait for it.
+    /// Searches the patterns of the cheats that have a hotkey, so that the first press does not have to wait for it.
     /// Changes nothing in the game. A pattern that is missing is searched again when the cheat is used.
     /// </summary>
-    public async Task PrepareAsync(CancellationToken ct)
+    public async Task PrepareAsync(IReadOnlyCollection<string> cheatIds, CancellationToken ct)
     {
-        foreach (Cheat cheat in _profile.Cheats.Where(c => c.Hotkey is not null))
+        foreach (Cheat cheat in _profile.Cheats.Where(c => cheatIds.Contains(c.Id)))
         {
             await _operation.WaitAsync(ct).ConfigureAwait(false);
             try

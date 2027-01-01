@@ -1,7 +1,9 @@
 using System.Diagnostics;
 using SoloMod.Core.Diagnostics;
+using SoloMod.Core.Memory;
 using SoloMod.Core.Profiles;
 using SoloMod.Core.Sessions;
+using SoloMod.Core.Settings;
 
 namespace SoloMod.Core.Hotkeys;
 
@@ -32,6 +34,7 @@ public sealed class HotkeyService : IAsyncDisposable
     private readonly IHotkeyDevice _device;
     private readonly ICheatSounds _sounds;
     private readonly ActivityLog _log;
+    private readonly ICheatChoices _choices;
     private readonly CancellationTokenSource _stop = new();
     private readonly Lock _lock = new();
 
@@ -45,11 +48,13 @@ public sealed class HotkeyService : IAsyncDisposable
     private readonly List<Hotkey> _registered = [];
     private WatchedGame? _front;
 
-    public HotkeyService(IHotkeyDevice device, ICheatSounds sounds, ActivityLog log)
+    public HotkeyService(IHotkeyDevice device, ICheatSounds sounds, ActivityLog log, ICheatChoices choices)
     {
         _device = device;
         _sounds = sounds;
         _log = log;
+        _choices = choices;
+        choices.HotkeysChanged += OnHotkeysChanged;
         device.ForegroundChanged += Refresh;
         device.NumLockChanged += Refresh;
         device.Pressed += OnPressed;
@@ -123,6 +128,7 @@ public sealed class HotkeyService : IAsyncDisposable
             }
         }
 
+        _choices.HotkeysChanged -= OnHotkeysChanged;
         await _stop.CancelAsync().ConfigureAwait(false);
         var released = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         if (_device.Post(() =>
@@ -146,9 +152,6 @@ public sealed class HotkeyService : IAsyncDisposable
         await unfinished.ConfigureAwait(false);
     }
 
-    private static IEnumerable<Hotkey> HotkeysOf(GameProfile profile) =>
-        profile.Cheats.Select(c => c.Hotkey).OfType<Hotkey>().Distinct();
-
     private static void Raise(Action action)
     {
         try
@@ -160,6 +163,11 @@ public sealed class HotkeyService : IAsyncDisposable
             Trace.TraceError($"A hotkey handler failed: {error}");
         }
     }
+
+    private IEnumerable<Hotkey> HotkeysOf(GameProfile profile) =>
+        profile.Cheats.Select(c => _choices.HotkeyOf(profile, c)).OfType<Hotkey>().Distinct();
+
+    private void OnHotkeysChanged(string gameId) => _device.Post(Refresh);
 
     /// <summary>Brings everything in line with the window in front and the state of the games.</summary>
     private void Refresh()
@@ -209,10 +217,9 @@ public sealed class HotkeyService : IAsyncDisposable
         {
             game.Problems.Clear();
         }
-        else if (cheats != game.Prepared)
+        else
         {
-            game.Prepared = cheats;
-            RunInBackground(() => cheats.PrepareAsync(_stop.Token));
+            Prepare(game, cheats);
         }
 
         IReadOnlyList<HotkeyBinding> before = game.Bindings;
@@ -240,6 +247,26 @@ public sealed class HotkeyService : IAsyncDisposable
         Raise(() => BindingsChanged?.Invoke(game.Connector));
     }
 
+    /// <summary>Starts the early search for cheats that did not have a hotkey until now.</summary>
+    private void Prepare(WatchedGame game, CheatRunner cheats)
+    {
+        if (cheats != game.PreparedRunner)
+        {
+            game.PreparedRunner = cheats;
+            game.PreparedCheats.Clear();
+        }
+
+        GameProfile profile = game.Connector.Profile;
+        string[] added =
+        [
+            .. profile.Cheats.Where(c => _choices.HotkeyOf(profile, c) is not null).Select(c => c.Id).Where(game.PreparedCheats.Add),
+        ];
+        if (added.Length > 0)
+        {
+            RunInBackground(() => cheats.PrepareAsync(added, _stop.Token));
+        }
+    }
+
     private static string? Explain(HotkeyStatus status) => status switch
     {
         HotkeyStatus.TakenByOtherProgram => "another program uses it",
@@ -253,9 +280,10 @@ public sealed class HotkeyService : IAsyncDisposable
     {
         var seen = new HashSet<Hotkey>();
         var bindings = new List<HotkeyBinding>();
-        foreach (Cheat cheat in game.Connector.Profile.Cheats)
+        GameProfile profile = game.Connector.Profile;
+        foreach (Cheat cheat in profile.Cheats)
         {
-            if (cheat.Hotkey is { } hotkey)
+            if (_choices.HotkeyOf(profile, cheat) is { } hotkey)
             {
                 HotkeyStatus status =
                     !seen.Add(hotkey) ? HotkeyStatus.Duplicate
@@ -275,11 +303,19 @@ public sealed class HotkeyService : IAsyncDisposable
     {
         // The press can have waited in the queue while the user switched to another window.
         if (_front?.Connector is not { } game || game.ProcessId is not { } processId ||
-            processId != _device.ForegroundProcessId || game.Cheats is not { } cheats ||
-            game.Profile.Cheats.FirstOrDefault(c => c.Hotkey == hotkey)?.Id is not { } cheatId)
+            processId != _device.ForegroundProcessId || game.Cheats is not { } cheats)
         {
             return;
         }
+
+        GameProfile profile = game.Profile;
+        if (profile.Cheats.FirstOrDefault(c => _choices.HotkeyOf(profile, c) == hotkey) is not { } cheat)
+        {
+            return;
+        }
+
+        string cheatId = cheat.Id;
+        GameValue? value = cheat is ValueCheat withValue ? _choices.ValueOf(profile, withValue) : null;
 
         lock (_lock)
         {
@@ -289,15 +325,15 @@ public sealed class HotkeyService : IAsyncDisposable
             }
         }
 
-        RunInBackground(() => TriggerAsync(game, cheats, cheatId));
+        RunInBackground(() => TriggerAsync(game, cheats, cheatId, value));
     }
 
-    private async Task TriggerAsync(GameConnector game, CheatRunner cheats, string cheatId)
+    private async Task TriggerAsync(GameConnector game, CheatRunner cheats, string cheatId, GameValue? value)
     {
         TriggerResult result;
         try
         {
-            result = await cheats.TriggerAsync(cheatId, _stop.Token).ConfigureAwait(false);
+            result = await cheats.TriggerAsync(cheatId, value, _stop.Token).ConfigureAwait(false);
         }
         catch (OperationCanceledException)
         {
@@ -356,7 +392,9 @@ public sealed class HotkeyService : IAsyncDisposable
 
         public IReadOnlyList<HotkeyBinding> Bindings { get; set; } = [];
 
-        public CheatRunner? Prepared { get; set; }
+        public CheatRunner? PreparedRunner { get; set; }
+
+        public HashSet<string> PreparedCheats { get; } = [];
 
         public void Subscribe()
         {

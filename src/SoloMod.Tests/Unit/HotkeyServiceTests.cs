@@ -4,7 +4,9 @@ using SoloMod.Core.Hotkeys;
 using SoloMod.Core.Memory;
 using SoloMod.Core.Profiles;
 using SoloMod.Core.Sessions;
+using SoloMod.Core.Settings;
 using SoloMod.Tests.Fakes;
+using SoloMod.Tests.Harness;
 using static SoloMod.Core.Hotkeys.CheatSound;
 using static SoloMod.Core.Hotkeys.HotkeyStatus;
 
@@ -22,6 +24,8 @@ public sealed class HotkeyServiceTests : IAsyncLifetime
     private static readonly Hotkey F3 = new(HotkeyModifiers.None, 0x72);
     private static readonly Hotkey NumPad1 = new(HotkeyModifiers.None, 0x61);
 
+    private readonly TempDirectory _directory = new();
+    private readonly UserSettings _settings;
     private readonly FakeHotkeyDevice _device = new() { ForegroundProcessId = OtherProgram };
     private readonly FakeCheatSounds _sounds = new();
     private readonly ActivityLog _log = new(TimeProvider.System);
@@ -32,7 +36,8 @@ public sealed class HotkeyServiceTests : IAsyncLifetime
 
     public HotkeyServiceTests()
     {
-        _service = new HotkeyService(_device, _sounds, _log);
+        _settings = new UserSettings(_directory.File("settings.json"), _log);
+        _service = new HotkeyService(_device, _sounds, _log, _settings);
         _service.Triggered += (game, id, result) => _triggered.Enqueue((game, id, result));
         _a = new Player(42, CreateProfile(F1), _log);
         _b = new Player(43, CreateProfile(F1), _log);
@@ -46,6 +51,7 @@ public sealed class HotkeyServiceTests : IAsyncLifetime
         await _service.DisposeAsync();
         await _a.DisposeAsync();
         await _b.DisposeAsync();
+        _directory.Dispose();
     }
 
     [Fact]
@@ -234,6 +240,65 @@ public sealed class HotkeyServiceTests : IAsyncLifetime
         Assert.Equal(1, changes);
         Press(F3);
         WaitForSounds(On);
+    }
+
+    [Fact]
+    public async Task OwnHotkey_WorksAtOnceAndLeavesCheatsOn()
+    {
+        await PlayAsync(_a);
+        Press(F1);
+        WaitForSounds(On);
+        int writes = _a.Game.Memory.CodeWriteCount;
+        _device.Calls.Clear();
+
+        Assert.Null(_settings.SetHotkey(_a.Connector.Profile, "health", F3));
+
+        Assert.Equal(["-F1", "+F3"], _device.Calls);
+        Assert.Equal(F3, _service.BindingsOf(_a.Connector)[0].Hotkey);
+        Assert.Equal(["health"], _a.Connector.Cheats!.ActiveCheats);
+        Assert.Equal(writes, _a.Game.Memory.CodeWriteCount);
+        Press(F3);
+        WaitForSounds(On, Off);
+    }
+
+    [Fact]
+    public async Task OwnHotkey_ForACheatWithoutOne_AndNoneForAnother()
+    {
+        _settings.SetHotkey(_a.Connector.Profile, "no_key", F3);
+        _settings.SetHotkey(_a.Connector.Profile, "health", null);
+
+        await PlayAsync(_a);
+
+        Assert.Equal([NumPad1, F2, F3], _device.Registered);
+        Assert.Equal(["gold", "stamina", "no_key"], _service.BindingsOf(_a.Connector).Select(b => b.CheatId));
+    }
+
+    [Fact]
+    public async Task Press_UsesTheOwnValues()
+    {
+        _settings.SetValue(_a.Connector.Profile, "gold", GameValue.FromInt32(8));
+        _settings.SetValue(_a.Connector.Profile, "stamina", GameValue.FromInt32(9));
+        await PlayAsync(_a);
+
+        Press(NumPad1);
+        WaitForSounds(On);
+        Press(F2);
+
+        WaitFor(() => BitConverter.ToInt32(_a.Game.Memory.Peek(FakeGame.Base + 0x900, 4)) == 9);
+        Assert.Equal(8, BitConverter.ToInt32(_a.Game.Memory.Peek(FakeGame.Base + 0x800, 4)));
+    }
+
+    /// <summary>A key that the user has just chosen must be as fast as the others.</summary>
+    [Fact]
+    public async Task OwnHotkey_IsSearchedEarly()
+    {
+        _settings.SetHotkey(_a.Connector.Profile, "health", null);
+        _a.Game.Memory.Poke(Code, 9);
+        await PlayAsync(_a);
+
+        _settings.SetHotkey(_a.Connector.Profile, "health", F3);
+
+        WaitFor(() => _log.Entries.Any(e => e.Level == LogLevel.Warning && e.Message.Contains("Health")));
     }
 
     [Fact]

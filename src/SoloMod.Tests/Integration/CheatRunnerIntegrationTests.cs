@@ -126,7 +126,7 @@ public sealed class CheatRunnerIntegrationTests : DummyGameTestBase, IAsyncLifet
     private static void WaitFor(Func<bool> condition) =>
         Assert.True(SpinWait.SpinUntil(condition, TimeSpan.FromSeconds(2)));
 
-    private Task<TriggerResult> TriggerAsync(string id) => _cheats.TriggerAsync(id, CancellationToken.None);
+    private Task<TriggerResult> TriggerAsync(string id) => _cheats.TriggerAsync(id, null, CancellationToken.None);
 
     private Task EnableAsync(string id) => _cheats.EnableAsync(id, null, CancellationToken.None);
 

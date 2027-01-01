@@ -1,4 +1,5 @@
 using System.Text.Json;
+using SoloMod.Core.Diagnostics;
 
 namespace SoloMod.Core.Memory;
 
@@ -78,17 +79,6 @@ public sealed class PatchJournal(string filePath)
         }
     }
 
-    /// <summary>Replaces the file in one step, so a power cut leaves either the old or the new version.</summary>
-    private void Save(IReadOnlyList<JournalEntry> entries)
-    {
-        Directory.CreateDirectory(Path.GetDirectoryName(Path.GetFullPath(filePath))!);
-        string temporary = filePath + ".tmp";
-        using (FileStream stream = File.Create(temporary))
-        {
-            JsonSerializer.Serialize(stream, entries, Options);
-            stream.Flush(flushToDisk: true);
-        }
-
-        File.Move(temporary, filePath, overwrite: true);
-    }
+    private void Save(IReadOnlyList<JournalEntry> entries) =>
+        AtomicFile.Write(filePath, stream => JsonSerializer.Serialize(stream, entries, Options));
 }
