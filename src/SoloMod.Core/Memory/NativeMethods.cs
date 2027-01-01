@@ -49,6 +49,10 @@ internal static unsafe partial class NativeMethods
     public const int ContextFlagsOffset = 0x30;
     public const int ContextRipOffset = 0xF8;
 
+    public const uint SoundAsync = 0x0001;
+    public const uint SoundNoDefault = 0x0002;
+    public const uint SoundMemory = 0x0004;
+
     public const int ErrorHotkeyAlreadyRegistered = 1409;
     public const uint ModNoRepeat = 0x4000;
     public const int VirtualKeyNumLock = 0x90;
@@ -216,4 +220,8 @@ internal static unsafe partial class NativeMethods
     /// <summary>Only for NumLock. Nothing here may look at keys that were not registered.</summary>
     [LibraryImport("user32.dll")]
     public static partial short GetKeyState(int virtualKey);
+
+    [LibraryImport("winmm.dll", EntryPoint = "PlaySoundW")]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    public static partial bool PlaySound(nint sound, nint module, uint flags);
 }
