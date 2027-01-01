@@ -15,6 +15,7 @@ public sealed class DummyGameProcess : IDisposable
 {
     private static readonly TimeSpan ReplyTimeout = TimeSpan.FromSeconds(5);
     private readonly Process _process;
+    private bool _disposed;
 
     private DummyGameProcess(Process process) => _process = process;
 
@@ -79,6 +80,12 @@ public sealed class DummyGameProcess : IDisposable
 
     public void Dispose()
     {
+        if (_disposed)
+        {
+            return;
+        }
+
+        _disposed = true;
         if (!_process.HasExited)
         {
             _process.Kill();

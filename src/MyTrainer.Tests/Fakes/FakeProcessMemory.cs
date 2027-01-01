@@ -1,5 +1,7 @@
 using System.Buffers.Binary;
+using System.ComponentModel;
 using MyTrainer.Core.Memory;
+using MyTrainer.Core.Safety;
 
 namespace MyTrainer.Tests.Fakes;
 
@@ -18,6 +20,17 @@ public sealed class FakeProcessMemory : IProcessMemory
     public bool HasExited { get; set; }
 
     public int ReadCount { get; private set; }
+
+    public int WriteCount { get; private set; }
+
+    public int CodeWriteCount { get; private set; }
+
+    public GuardStatus Gate { get; set; } = GuardStatus.Allowed;
+
+    /// <summary>Addresses where WriteCode reports that a thread is in the way.</summary>
+    public HashSet<ulong> BusyCode { get; } = [];
+
+    public Action? BeforeWriteCode { get; set; }
 
     public void AddRegion(ulong address, int size, bool readable = true, bool executable = false) =>
         _regions.Add(new Region(address, new byte[size], readable, executable));
@@ -72,11 +85,46 @@ public sealed class FakeProcessMemory : IProcessMemory
         return true;
     }
 
-    public bool TryWrite(nuint address, ReadOnlySpan<byte> source) => throw new NotImplementedException();
+    public bool TryWrite(nuint address, ReadOnlySpan<byte> source)
+    {
+        EnsureAllowed();
+        if (HasExited)
+        {
+            return false;
+        }
 
-    public void WriteCode(nuint address, ReadOnlySpan<byte> expected, ReadOnlySpan<byte> replacement) =>
-        throw new NotImplementedException();
+        byte[] data = source.ToArray();
+        lock (_lock)
+        {
+            WriteCount++;
+            return Copy(address, data.Length, (region, offset, index, count) =>
+                data.AsSpan(index, count).CopyTo(region.Data.AsSpan(offset)));
+        }
+    }
 
+    public void WriteCode(nuint address, ReadOnlySpan<byte> expected, ReadOnlySpan<byte> replacement)
+    {
+        EnsureAllowed();
+        BeforeWriteCode?.Invoke();
+        if (BusyCode.Contains(address))
+        {
+            throw new CodeBusyException(address);
+        }
+
+        byte[] current = new byte[expected.Length];
+        if (!TryRead(address, current))
+        {
+            throw new Win32Exception(299);
+        }
+
+        if (!expected.SequenceEqual(current))
+        {
+            throw new CodeMismatchException(address);
+        }
+
+        CodeWriteCount++;
+        Poke(address, replacement.ToArray());
+    }
     public IReadOnlyList<ModuleInfo> GetModules() => throw new NotImplementedException();
 
     public IReadOnlyList<MemoryRegion> GetRegions(nuint start, nuint size) =>
@@ -89,6 +137,14 @@ public sealed class FakeProcessMemory : IProcessMemory
 
     public void Dispose()
     {
+    }
+
+    private void EnsureAllowed()
+    {
+        if (Gate != GuardStatus.Allowed)
+        {
+            throw new WriteBlockedException(new GuardResult(Gate, "test"));
+        }
     }
 
     private bool Copy(ulong address, int length, Action<Region, int, int, int> visit)

@@ -26,3 +26,6 @@ public sealed class CodeMismatchException(nuint address)
 /// <summary>A game thread was inside the code on every attempt. Nothing was written.</summary>
 public sealed class CodeBusyException(nuint address)
     : Exception($"The code at 0x{address:X} was in use on every attempt.");
+
+/// <summary>Two patches would change the same code.</summary>
+public sealed class PatchConflictException(string message) : Exception(message);
