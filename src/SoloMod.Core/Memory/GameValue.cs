@@ -43,6 +43,16 @@ public readonly record struct GameValue
         _ => throw new ArgumentOutOfRangeException(nameof(type)),
     };
 
+    public static (GameValue Minimum, GameValue Maximum) LimitsOf(GameValueType type) => type switch
+    {
+        GameValueType.Byte => (FromByte(byte.MinValue), FromByte(byte.MaxValue)),
+        GameValueType.Int32 => (FromInt32(int.MinValue), FromInt32(int.MaxValue)),
+        GameValueType.Int64 => (FromInt64(long.MinValue), FromInt64(long.MaxValue)),
+        GameValueType.Float => (FromFloat(float.MinValue), FromFloat(float.MaxValue)),
+        GameValueType.Double => (FromDouble(double.MinValue), FromDouble(double.MaxValue)),
+        _ => throw new ArgumentOutOfRangeException(nameof(type)),
+    };
+
     /// <summary>Parses culture-independent text. Out-of-range and non-finite numbers are rejected.</summary>
     public static bool TryParse(GameValueType type, string text, out GameValue value)
     {
@@ -77,6 +87,24 @@ public readonly record struct GameValue
         GameValueType.Int64 or GameValueType.Double => new(type, BinaryPrimitives.ReadInt64LittleEndian(bytes)),
         _ => throw new ArgumentOutOfRangeException(nameof(type)),
     };
+
+    /// <summary>Compares the numbers. NaN is lower than everything else.</summary>
+    public int CompareTo(GameValue other)
+    {
+        if (Type != other.Type)
+        {
+            throw new ArgumentException($"{Type} cannot be compared with {other.Type}.", nameof(other));
+        }
+
+        return Type switch
+        {
+            GameValueType.Float => BitConverter.Int32BitsToSingle((int)_bits)
+                .CompareTo(BitConverter.Int32BitsToSingle((int)other._bits)),
+            GameValueType.Double => BitConverter.Int64BitsToDouble(_bits)
+                .CompareTo(BitConverter.Int64BitsToDouble(other._bits)),
+            _ => _bits.CompareTo(other._bits),
+        };
+    }
 
     public byte[] ToBytes()
     {
