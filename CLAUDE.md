@@ -4,7 +4,7 @@ SoloMod: trainer ส่วนตัวสำหรับเกม Steam แบ�
 
 - สเปก: `PRD.md` เป็นแหล่งอ้างอิงหลัก ถ้าโค้ดกับ PRD ขัดกันให้ถามก่อน
 - แผนปัจจุบัน: `docs/superpowers/plans/2027-01-01-phase-4-ui.md`
-- สถานะ: Phase 1 ถึง 3 เสร็จ (Core engine, Profile, Steam, การเชื่อมต่อเกม, Hotkey) Phase 4 (UI) มีแผนแล้ว รอผู้ใช้อนุมัติก่อนเขียนโค้ด
+- สถานะ: Phase 1 ถึง 3 เสร็จ (Core engine, Profile, Steam, การเชื่อมต่อเกม, Hotkey) กำลังทำ Phase 4 (UI) ตามแผน
 
 ตอบผู้ใช้เป็นภาษาไทย ชื่อในโค้ดและ commit message เป็นภาษาอังกฤษ
 
