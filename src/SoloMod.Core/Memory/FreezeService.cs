@@ -9,6 +9,9 @@ public enum FreezeState
 
     /// <summary>The pointer leads nowhere right now, for example in a menu. It is tried again every round.</summary>
     NotReady,
+
+    /// <summary>There is no valid anti-cheat check right now. Nothing is written until one succeeds.</summary>
+    Paused,
     Blocked,
     TargetExited,
 }
@@ -97,7 +100,7 @@ public sealed class FreezeService : IAsyncDisposable
             }
             catch (WriteBlockedException blocked) when (blocked.Status != GuardStatus.Blocked)
             {
-                return false; // No valid anti-cheat check at the moment. Try again in the next round.
+                state = _memory.HasExited ? FreezeState.TargetExited : FreezeState.Paused;
             }
             catch (WriteBlockedException)
             {

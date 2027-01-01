@@ -104,14 +104,45 @@ public sealed class FreezeServiceTests : IAsyncLifetime
     [InlineData(GuardStatus.CheckFailed)]
     public async Task TemporaryGateFailure_PausesAndResumes(GuardStatus status)
     {
-        _memory.Gate = status;
         _freezes.AddOrUpdate(Entry("gold", 0x100, 500));
+        WaitFor(() => _states.Contains(("gold", FreezeState.Active)));
+
+        _memory.Gate = status;
+        WaitFor(() => _states.Contains(("gold", FreezeState.Paused)));
+        int writes = _memory.WriteCount;
         await Task.Delay(100);
-        Assert.Equal(0, _memory.WriteCount);
+        Assert.Equal(writes, _memory.WriteCount);
 
         _memory.Gate = GuardStatus.Allowed;
+        WaitFor(() => _states.Count == 3);
+        Assert.Equal(
+            [("gold", FreezeState.Active), ("gold", FreezeState.Paused), ("gold", FreezeState.Active)], _states);
+    }
 
-        WaitFor(() => Int32At(0x100) == 500);
+    [Fact]
+    public async Task Paused_KeepsTheStateOfEntriesThatAreNotReady()
+    {
+        _memory.Gate = GuardStatus.CheckFailed;
+        _freezes.AddOrUpdate(new FreezeEntry(
+            "broken", (nuint)Module, new PointerPath("game.exe", 0x800, [0x10]), GameValue.FromInt32(1)));
+        _freezes.AddOrUpdate(Entry("gold", 0x100, 500));
+
+        WaitFor(() => _states.Contains(("gold", FreezeState.Paused)));
+        await Task.Delay(100);
+
+        Assert.Equal([("broken", FreezeState.NotReady)], _states.Where(s => s.Id == "broken"));
+        Assert.Equal([("gold", FreezeState.Paused)], _states.Where(s => s.Id == "gold"));
+    }
+
+    [Fact]
+    public void TargetExits_WhileTheCheckFails_IsReported()
+    {
+        _memory.Gate = GuardStatus.CheckFailed;
+        _freezes.AddOrUpdate(Entry("gold", 0x100, 500));
+
+        _memory.HasExited = true;
+
+        WaitFor(() => _states.Contains(("gold", FreezeState.TargetExited)));
     }
 
     [Fact]
