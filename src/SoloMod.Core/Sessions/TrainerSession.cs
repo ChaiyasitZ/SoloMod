@@ -53,7 +53,7 @@ public sealed class TrainerSession : IAsyncDisposable
     private readonly FreezeService _freezes;
     private readonly PeriodicTimer _exitTimer = new(ExitPollInterval);
     private readonly Lock _stateLock = new();
-    private readonly ConcurrentDictionary<PatchDefinition, IReadOnlyList<nuint>> _patchMatches = new();
+    private readonly ConcurrentDictionary<PatchDefinition, PatchMatches> _patchMatches = new();
     private readonly TaskCompletionSource _ended = new(TaskCreationOptions.RunContinuationsAsynchronously);
     private SessionState _state = SessionState.Attached;
 
@@ -118,8 +118,8 @@ public sealed class TrainerSession : IAsyncDisposable
     }
 
     /// <summary>
-    /// Searches for the code without changing it, so that <see cref="EnablePatchAsync"/> is fast later. The code does not
-    /// move while the game runs, and it is compared again before every write.
+    /// Searches for the code without changing it, so that <see cref="EnablePatchAsync"/> is fast later. It checks
+    /// that the code is still there and searches again if it is not.
     /// </summary>
     public Task LocatePatchAsync(PatchDefinition patch, CancellationToken ct) => Task.Run(() => FindMatches(patch, ct), ct);
 
@@ -138,15 +138,7 @@ public sealed class TrainerSession : IAsyncDisposable
             lock (_stateLock)
             {
                 EnsureAttached();
-                try
-                {
-                    _patches.Apply(patch.Id, sites);
-                }
-                catch (CodeMismatchException)
-                {
-                    _patchMatches.TryRemove(patch, out _); // Something changed the code, so search again next time.
-                    throw;
-                }
+                _patches.Apply(patch.Id, sites);
             }
         },
         ct);
@@ -244,8 +236,23 @@ public sealed class TrainerSession : IAsyncDisposable
     private IReadOnlyList<nuint> FindMatches(PatchDefinition patch, CancellationToken ct)
     {
         EnsureAttached();
-        return _patchMatches.GetOrAdd(
-            patch, p => Scan(FindModule(p.ModuleName), p.Pattern, p.ExpectedMatches, ct));
+        ModuleInfo module = FindModule(patch.ModuleName);
+        if (_patchMatches.TryGetValue(patch, out PatchMatches? known) && known.Module == module &&
+            known.Addresses.All(address => IsMatch(address, patch.Pattern)))
+        {
+            return known.Addresses;
+        }
+
+        IReadOnlyList<nuint> addresses = Scan(module, patch.Pattern, patch.ExpectedMatches, ct);
+        _patchMatches[patch] = new PatchMatches(module, addresses);
+        return addresses;
+    }
+
+    /// <summary>The whole pattern, because the expected bytes of a patch can be too few to recognise the code.</summary>
+    private bool IsMatch(nuint address, AobPattern pattern)
+    {
+        byte[] code = new byte[pattern.Length];
+        return _memory.TryRead(address, code) && pattern.FindAll(code, maxMatches: 1).Count == 1;
     }
 
     private ModuleInfo FindModule(string name) => FindModule(_memory, name) ?? throw new ModuleNotFoundException(name);
@@ -362,4 +369,7 @@ public sealed class TrainerSession : IAsyncDisposable
 
         StateChanged?.Invoke(this, reason);
     }
+
+    /// <summary>Where a pattern was found. Useless once the module is loaded at another address.</summary>
+    private sealed record PatchMatches(ModuleInfo Module, IReadOnlyList<nuint> Addresses);
 }

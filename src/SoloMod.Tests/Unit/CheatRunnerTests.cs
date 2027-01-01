@@ -232,17 +232,58 @@ public sealed class CheatRunnerTests : IAsyncLifetime
     }
 
     [Fact]
-    public async Task Prepare_CodeChangedAfterwards_IsRefusedAndThenSearchedAgain()
+    public async Task Prepare_CodeMovedAfterwards_IsSearchedAgain()
     {
         CheatRunner cheats = WithHotkeys();
         await cheats.PrepareAsync(CancellationToken.None);
         _game.Memory.Poke(Code, 9);
         _game.Memory.Poke(Code + 0x40, Original);
 
-        await Assert.ThrowsAsync<CodeMismatchException>(() => cheats.TriggerAsync("health", CancellationToken.None));
         Assert.Equal(TriggerResult.On, await cheats.TriggerAsync("health", CancellationToken.None));
 
         Assert.Equal(Nops, _game.Memory.Peek(Code + 0x40, 5));
+        Assert.Equal([9, 2, 3, 4, 5], _game.Memory.Peek(Code, 5));
+    }
+
+    /// <summary>A plugin that is loaded again gets another address. Its old memory can be gone or still hold the code.</summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Prepare_ModuleLoadedElsewhereAfterwards_PatchesTheNewPlace(bool oldCodeIsReadable)
+    {
+        const ulong newBase = 0x20000000;
+        CheatRunner cheats = WithHotkeys();
+        await cheats.PrepareAsync(CancellationToken.None);
+        _game.Memory.AddRegion(newBase, FakeGame.Size, executable: true);
+        _game.Memory.Poke(newBase + 0x100, Original);
+        _game.Memory.Modules = [new ModuleInfo(FakeGame.ModuleName, (nuint)newBase, FakeGame.Size)];
+        if (!oldCodeIsReadable)
+        {
+            _game.Memory.RemoveRegion(FakeGame.Base);
+        }
+
+        Assert.Equal(TriggerResult.On, await cheats.TriggerAsync("health", CancellationToken.None));
+
+        Assert.Equal(Nops, _game.Memory.Peek(newBase + 0x100, 5));
+        if (oldCodeIsReadable)
+        {
+            Assert.Equal(Original, _game.Memory.Peek(Code, 5));
+        }
+    }
+
+    /// <summary>A profile may expect a single byte, which other code can have by chance.</summary>
+    [Fact]
+    public async Task Locate_OtherCodeThereAfterwards_IsNotPatched()
+    {
+        var patch = new PatchDefinition(
+            "jump", FakeGame.ModuleName, AobPattern.Parse("01 02 03 04 05"), 1, 0, [0x01], [0xEB]);
+        await _game.Session.LocatePatchAsync(patch, CancellationToken.None);
+        _game.Memory.Poke(Code, 0x01, 0x55, 0x66, 0x77, 0x88);
+
+        await Assert.ThrowsAsync<PatternMatchException>(
+            () => _game.Session.EnablePatchAsync(patch, CancellationToken.None));
+
+        Assert.Equal([0x01, 0x55, 0x66, 0x77, 0x88], _game.Memory.Peek(Code, 5));
     }
 
     [Fact]

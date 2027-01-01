@@ -14,23 +14,22 @@ namespace SoloMod.Tests.Desktop;
 /// <summary>Two DummyGames with windows. The second one plays the part of "another program".</summary>
 public sealed class DesktopFixture : IDisposable
 {
+    private readonly Func<DummyGameProcess> _start;
+    private DummyGameProcess? _game;
+    private DummyGameProcess? _other;
+    private bool _started;
+
     public DesktopFixture()
+        : this(DummyGameProcess.Start)
     {
-        try
-        {
-            Other.Send("window borderless");
-            WaitForFront(Other, TimeSpan.FromSeconds(15)); // Windows may want the user to click it once.
-        }
-        catch
-        {
-            Dispose(); // Nobody else does that after a failure here, and the window covers the screen.
-            throw;
-        }
     }
 
-    public DummyGameProcess Game { get; } = DummyGameProcess.Start();
+    /// <summary>Starts nothing yet, because xUnit creates the fixture even when every test is skipped.</summary>
+    internal DesktopFixture(Func<DummyGameProcess> start) => _start = start;
 
-    public DummyGameProcess Other { get; } = DummyGameProcess.Start();
+    public DummyGameProcess Game => _game ?? throw new InvalidOperationException("The test windows are not open.");
+
+    public DummyGameProcess Other => _other ?? throw new InvalidOperationException("The test windows are not open.");
 
     public static int FrontProcessId
     {
@@ -51,10 +50,36 @@ public sealed class DesktopFixture : IDisposable
         WaitForFront(to, TimeSpan.FromSeconds(5));
     }
 
+    /// <summary>Every test calls this. Only the first call opens the windows, and a failure is not tried again.</summary>
+    public void Start()
+    {
+        if (_started)
+        {
+            _ = Other;
+            return;
+        }
+
+        _started = true;
+        try
+        {
+            _game = _start();
+            _other = _start();
+            _other.Send("window borderless");
+            WaitForFront(_other, TimeSpan.FromSeconds(15)); // Windows may want the user to click it once.
+        }
+        catch
+        {
+            Dispose(); // At once, because the window covers the screen.
+            throw;
+        }
+    }
+
     public void Dispose()
     {
-        Game.Dispose();
-        Other.Dispose();
+        _game?.Dispose();
+        _other?.Dispose();
+        _game = null;
+        _other = null;
     }
 }
 
@@ -81,6 +106,7 @@ public sealed class HotkeyDesktopTests(DesktopFixture desktop, ITestOutputHelper
 
     public async Task InitializeAsync()
     {
+        desktop.Start();
         GameProfile profile = Assert.Single(
             new ProfileLoader(Path.Combine(DummyGameProcess.FindRepositoryRoot(), "profiles")).Load().Profiles,
             p => p.GameId == "dummy_target");
