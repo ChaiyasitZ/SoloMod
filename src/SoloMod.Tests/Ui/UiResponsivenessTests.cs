@@ -84,7 +84,7 @@ public sealed class UiResponsivenessTests(ITestOutputHelper output) : IDisposabl
     {
         var host = new TrainerHost(
             new HostOptions(_directory.File("data"), _directory.File("profiles"), null) { ProcessNames = new FakeProcessNameSource() },
-            new SingleProcessList { ProcessId = _game.ProcessId }, new FakeHotkeyDevice(), new FakeCheatSounds(), TimeProvider.System);
+            new SingleProcessList { ProcessId = _game.ProcessId }, new FakeHotkeyDevice(), _ => new FakeCheatSounds(), TimeProvider.System);
         var prompts = new FakePrompts();
         var main = new MainViewModel(
             host, new GameLauncher(host.Log), prompts, new FakeShell(), action => window.BeginInvoke(action));

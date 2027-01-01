@@ -1,0 +1,251 @@
+<ui:FluentWindow x:Class="SoloMod.UI.MainWindow"
+                 xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+                 xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+                 xmlns:ui="http://schemas.lepo.co/wpfui/2022/xaml"
+                 xmlns:vm="clr-namespace:SoloMod.UI.ViewModels"
+                 Title="SoloMod"
+                 Width="1040"
+                 Height="720"
+                 MinWidth="900"
+                 MinHeight="600"
+                 WindowStartupLocation="CenterScreen"
+                 ExtendsContentIntoTitleBar="True">
+    <Window.Resources>
+        <DataTemplate DataType="{x:Type vm:CheatViewModel}">
+            <Border Margin="0,0,0,8" Padding="16,10" CornerRadius="6"
+                    Background="{DynamicResource ControlFillColorDefaultBrush}">
+                <Grid>
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="*" MinWidth="120" />
+                        <ColumnDefinition Width="Auto" />
+                        <ColumnDefinition Width="140" />
+                        <ColumnDefinition Width="84" />
+                    </Grid.ColumnDefinitions>
+
+                    <StackPanel VerticalAlignment="Center" Margin="0,0,12,0">
+                        <TextBlock Text="{Binding Name}" FontSize="15" TextTrimming="CharacterEllipsis" />
+                        <TextBlock Text="{Binding StateText}" Style="{StaticResource Secondary}" />
+                        <TextBlock Text="{Binding Message}" Style="{StaticResource Warning}" />
+                    </StackPanel>
+
+                    <StackPanel Grid.Column="1" VerticalAlignment="Center"
+                                Visibility="{Binding HasValue, Converter={StaticResource VisibleIf}}">
+                        <StackPanel Orientation="Horizontal" HorizontalAlignment="Right">
+                            <Slider Width="120" Margin="0,0,10,0" VerticalAlignment="Center"
+                                    Minimum="{Binding Minimum, Mode=OneTime}" Maximum="{Binding Maximum, Mode=OneTime}"
+                                    SmallChange="{Binding Step, Mode=OneTime}" LargeChange="{Binding Step, Mode=OneTime}"
+                                    TickFrequency="{Binding Step, Mode=OneTime}" IsSnapToTickEnabled="True"
+                                    Value="{Binding SliderValue}"
+                                    Visibility="{Binding HasSlider, Converter={StaticResource VisibleIf}}"
+                                    PreviewMouseLeftButtonUp="OnValueDone" PreviewKeyUp="OnValueDone"
+                                    LostKeyboardFocus="OnValueDone" Thumb.DragCompleted="OnValueDone"
+                                    AutomationProperties.AutomationId="{Binding Id, StringFormat={}{0}.slider}"
+                                    AutomationProperties.Name="{Binding Name, StringFormat=แถบเลื่อนค่า {0}}" />
+                            <ui:TextBox Width="110" ClearButtonEnabled="False"
+                                        Text="{Binding ValueText, UpdateSourceTrigger=PropertyChanged}"
+                                        ToolTip="{Binding RangeText}"
+                                        LostKeyboardFocus="OnValueDone" PreviewKeyDown="OnValueKeyDown"
+                                        AutomationProperties.AutomationId="{Binding Id, StringFormat={}{0}.value}"
+                                        AutomationProperties.Name="{Binding Name, StringFormat=ค่าของ {0}}"
+                                        AutomationProperties.HelpText="{Binding RangeText}" />
+                        </StackPanel>
+                        <TextBlock Text="{Binding ValueError}" Style="{StaticResource Warning}" MaxWidth="280"
+                                   HorizontalAlignment="Right" />
+                    </StackPanel>
+
+                    <StackPanel Grid.Column="2" VerticalAlignment="Center" Margin="12,0,0,0" DataContext="{Binding Hotkey}">
+                        <Button x:Name="HotkeyButton" HorizontalAlignment="Stretch"
+                                Content="{Binding Text}" Command="{Binding ListenCommand}"
+                                PreviewKeyDown="OnHotkeyKeyDown" LostKeyboardFocus="OnHotkeyLostFocus"
+                                ToolTip="กดเพื่อตั้งปุ่มใหม่  Esc ยกเลิก  Delete ไม่ใช้ปุ่ม"
+                                AutomationProperties.AutomationId="{Binding DataContext.Id, RelativeSource={RelativeSource AncestorType=Border}, StringFormat={}{0}.hotkey}"
+                                AutomationProperties.Name="{Binding Text, StringFormat=ปุ่มลัด {0}}">
+                            <Button.ContextMenu>
+                                <ContextMenu>
+                                    <MenuItem Header="ใช้ปุ่มเดิมของ Profile" Command="{Binding ResetCommand}" />
+                                </ContextMenu>
+                            </Button.ContextMenu>
+                        </Button>
+                        <TextBlock Text="{Binding Warning}" Style="{StaticResource Warning}" />
+                    </StackPanel>
+
+                    <Grid Grid.Column="3" VerticalAlignment="Center" HorizontalAlignment="Right">
+                        <ui:ToggleSwitch IsChecked="{Binding IsOn}" IsEnabled="{Binding CanUse}"
+                                         Visibility="{Binding IsSwitch, Converter={StaticResource VisibleIf}}"
+                                         AutomationProperties.AutomationId="{Binding Id, StringFormat={}{0}.switch}"
+                                         AutomationProperties.Name="{Binding Name}" />
+                        <Button Content="ตั้งค่า" Command="{Binding SetCommand}"
+                                Visibility="{Binding IsSetOnce, Converter={StaticResource VisibleIf}}"
+                                AutomationProperties.AutomationId="{Binding Id, StringFormat={}{0}.set}"
+                                AutomationProperties.Name="{Binding Name, StringFormat=ตั้งค่า {0}}" />
+                    </Grid>
+                </Grid>
+            </Border>
+        </DataTemplate>
+
+        <DataTemplate DataType="{x:Type vm:GameViewModel}">
+            <Grid>
+                <Grid.RowDefinitions>
+                    <RowDefinition Height="Auto" />
+                    <RowDefinition Height="*" />
+                </Grid.RowDefinitions>
+
+                <DockPanel Margin="0,0,0,16">
+                    <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Top" Margin="16,4,0,0">
+                        <ui:Button Appearance="Primary" Padding="20,8" Content="เล่น" Command="{Binding PlayCommand}"
+                                   Visibility="{Binding CanPlay, Converter={StaticResource VisibleIf}}"
+                                   AutomationProperties.AutomationId="play" />
+                        <ui:Button Appearance="Primary" Padding="20,8" Content="{Binding ConnectText}"
+                                   Command="{Binding ConnectCommand}"
+                                   Visibility="{Binding CanConnect, Converter={StaticResource VisibleIf}}"
+                                   AutomationProperties.AutomationId="connect" />
+                        <ui:Button Padding="20,8" Content="ยกเลิก" Command="{Binding CancelCommand}"
+                                   Visibility="{Binding CanCancel, Converter={StaticResource VisibleIf}}"
+                                   AutomationProperties.AutomationId="cancel" />
+                        <ui:Button Appearance="Primary" Padding="20,8" Content="เปิด SoloMod ใหม่แบบ Admin"
+                                   Command="{Binding RestartAsAdministratorCommand}"
+                                   Visibility="{Binding CanRestartAsAdministrator, Converter={StaticResource VisibleIf}}"
+                                   AutomationProperties.AutomationId="restart-as-admin" />
+                    </StackPanel>
+                    <StackPanel>
+                        <TextBlock Text="{Binding Title}" FontSize="26" FontWeight="SemiBold" TextTrimming="CharacterEllipsis"
+                                   AutomationProperties.AutomationId="title" />
+                        <TextBlock Text="{Binding StatusText}" FontSize="15" TextWrapping="Wrap" Margin="0,4,0,0"
+                                   AutomationProperties.AutomationId="status" AutomationProperties.LiveSetting="Polite" />
+                        <TextBlock Text="{Binding VersionWarning}" Style="{StaticResource Warning}" />
+                        <TextBlock Text="{Binding Problem}" Style="{StaticResource Warning}"
+                                   AutomationProperties.AutomationId="problem" />
+                    </StackPanel>
+                </DockPanel>
+
+                <ScrollViewer Grid.Row="1" VerticalScrollBarVisibility="Auto" Focusable="False">
+                    <ItemsControl ItemsSource="{Binding Cheats}" Focusable="False" />
+                </ScrollViewer>
+            </Grid>
+        </DataTemplate>
+    </Window.Resources>
+
+    <Grid>
+        <Grid.RowDefinitions>
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="*" />
+        </Grid.RowDefinitions>
+        <Grid.ColumnDefinitions>
+            <ColumnDefinition Width="230" />
+            <ColumnDefinition Width="*" />
+        </Grid.ColumnDefinitions>
+
+        <ui:TitleBar Grid.ColumnSpan="2" Title="SoloMod" />
+
+        <DockPanel Grid.Row="1" Margin="12,4,12,12">
+            <StackPanel DockPanel.Dock="Bottom" Margin="0,8,0,0">
+                <Button HorizontalAlignment="Stretch" Content="โหลดใหม่" Command="{Binding ReloadCommand}"
+                        ToolTip="อ่านไฟล์ Profile และรายชื่อเกมใน Steam อีกครั้ง cheat ที่เปิดอยู่จะถูกปิด"
+                        AutomationProperties.AutomationId="reload" />
+                <Button HorizontalAlignment="Stretch" Margin="0,8,0,0" Content="โฟลเดอร์ Profile"
+                        Command="{Binding OpenProfileFolderCommand}"
+                        AutomationProperties.AutomationId="profile-folder" />
+            </StackPanel>
+            <ListBox ItemsSource="{Binding Games}" SelectedItem="{Binding SelectedGame}"
+                     ScrollViewer.HorizontalScrollBarVisibility="Disabled"
+                     AutomationProperties.AutomationId="games" AutomationProperties.Name="เกม">
+                <ListBox.ItemContainerStyle>
+                    <Style TargetType="ListBoxItem">
+                        <Setter Property="HorizontalContentAlignment" Value="Stretch" />
+                        <Setter Property="VerticalContentAlignment" Value="Center" />
+                        <Setter Property="Margin" Value="0,0,0,4" />
+                        <Setter Property="Foreground" Value="{DynamicResource TextFillColorPrimaryBrush}" />
+                        <Setter Property="FocusVisualStyle" Value="{StaticResource DefaultControlFocusVisualStyle}" />
+                        <Setter Property="Template">
+                            <Setter.Value>
+                                <ControlTemplate TargetType="ListBoxItem">
+                                    <Border x:Name="Back" CornerRadius="6" Background="Transparent">
+                                        <DockPanel>
+                                            <Border x:Name="Mark" Width="3" Margin="0,12" CornerRadius="2"
+                                                    Background="{DynamicResource AccentFillColorDefaultBrush}" Visibility="Hidden" />
+                                            <ContentPresenter Margin="9,8" />
+                                        </DockPanel>
+                                    </Border>
+                                    <ControlTemplate.Triggers>
+                                        <Trigger Property="IsMouseOver" Value="True">
+                                            <Setter TargetName="Back" Property="Background" Value="{DynamicResource ControlFillColorDefaultBrush}" />
+                                        </Trigger>
+                                        <Trigger Property="IsSelected" Value="True">
+                                            <Setter TargetName="Back" Property="Background" Value="{DynamicResource ControlFillColorSecondaryBrush}" />
+                                            <Setter TargetName="Mark" Property="Visibility" Value="Visible" />
+                                        </Trigger>
+                                    </ControlTemplate.Triggers>
+                                </ControlTemplate>
+                            </Setter.Value>
+                        </Setter>
+                        <Setter Property="AutomationProperties.Name" Value="{Binding Title}" />
+                        <Setter Property="AutomationProperties.ItemStatus" Value="{Binding StatusText}" />
+                    </Style>
+                </ListBox.ItemContainerStyle>
+                <ListBox.ItemTemplate>
+                    <DataTemplate>
+                        <StackPanel>
+                            <TextBlock Text="{Binding Title}" TextTrimming="CharacterEllipsis" />
+                            <TextBlock Text="{Binding StatusText}" FontSize="12" TextTrimming="CharacterEllipsis"
+                                       Foreground="{DynamicResource TextFillColorSecondaryBrush}" />
+                        </StackPanel>
+                    </DataTemplate>
+                </ListBox.ItemTemplate>
+            </ListBox>
+        </DockPanel>
+
+        <Grid Grid.Row="1" Grid.Column="1" Margin="8,4,20,12">
+            <Grid.RowDefinitions>
+                <RowDefinition Height="*" />
+                <RowDefinition Height="170" />
+            </Grid.RowDefinitions>
+
+            <ContentControl Content="{Binding SelectedGame}" Focusable="False" />
+            <TextBlock HorizontalAlignment="Center" VerticalAlignment="Center" TextAlignment="Center" FontSize="15"
+                       Text="ยังไม่มี Profile ที่ใช้ได้&#x0a;วางไฟล์ .json ในโฟลเดอร์ Profile แล้วกดโหลดใหม่"
+                       Visibility="{Binding IsEmpty, Converter={StaticResource VisibleIf}}" />
+
+            <DockPanel Grid.Row="1" Margin="0,12,0,0">
+                <DockPanel DockPanel.Dock="Top" Margin="0,0,0,6">
+                    <Button DockPanel.Dock="Right" Padding="10,4" Content="คัดลอก" Command="{Binding Log.CopyCommand}"
+                            AutomationProperties.AutomationId="copy-log" AutomationProperties.Name="คัดลอก Log" />
+                    <TextBlock Text="Log" FontWeight="SemiBold" VerticalAlignment="Center" />
+                </DockPanel>
+                <ListBox ScrollViewer.ScrollChanged="OnLogScrolled" ItemsSource="{Binding Log.Lines}" FontSize="12"
+                         ScrollViewer.HorizontalScrollBarVisibility="Disabled"
+                         VirtualizingPanel.ScrollUnit="Pixel" VirtualizingPanel.IsVirtualizing="True" VirtualizingPanel.VirtualizationMode="Recycling"
+                         AutomationProperties.AutomationId="log" AutomationProperties.Name="Log">
+                    <ListBox.ItemContainerStyle>
+                        <Style TargetType="ListBoxItem">
+                            <!-- Without these, the ones of Windows look for the list after the line has left it. -->
+                            <Setter Property="HorizontalContentAlignment" Value="Stretch" />
+                            <Setter Property="VerticalContentAlignment" Value="Top" />
+                            <Setter Property="Padding" Value="8,2" />
+                            <Setter Property="Foreground" Value="{DynamicResource TextFillColorSecondaryBrush}" />
+                            <Setter Property="Template">
+                                <Setter.Value>
+                                    <ControlTemplate TargetType="ListBoxItem">
+                                        <Border Padding="{TemplateBinding Padding}" Background="Transparent">
+                                            <ContentPresenter />
+                                        </Border>
+                                    </ControlTemplate>
+                                </Setter.Value>
+                            </Setter>
+                        </Style>
+                    </ListBox.ItemContainerStyle>
+                    <ListBox.ItemTemplate>
+                        <DataTemplate DataType="{x:Type vm:LogLine}">
+                            <TextBlock Text="{Binding Mode=OneTime}" TextWrapping="Wrap" />
+                        </DataTemplate>
+                    </ListBox.ItemTemplate>
+                </ListBox>
+            </DockPanel>
+        </Grid>
+
+        <Border Grid.Row="1" Grid.ColumnSpan="2" Background="#E0202020"
+                Visibility="{Binding IsClosing, Converter={StaticResource VisibleIf}}">
+            <TextBlock HorizontalAlignment="Center" VerticalAlignment="Center" FontSize="20" Text="กำลังคืนค่าเกม…"
+                       AutomationProperties.LiveSetting="Assertive" />
+        </Border>
+    </Grid>
+</ui:FluentWindow>

@@ -66,11 +66,19 @@ public sealed class MainViewModel : ViewModel
     public Task StartAsync() => Load(() => _services.Host.StartAsync(CancellationToken.None));
 
     /// <summary>Saves what the user chose and undoes everything in the games.</summary>
-    /// <returns>The cheats whose code could not be taken out of the game.</returns>
+    /// <returns>The names of the cheats whose code could not be taken out of the game.</returns>
     public async Task<IReadOnlyList<string>> CloseAsync()
     {
         IsClosing = true;
         ReloadCommand.IsEnabled = false;
+        ILookup<string, string> names = Games.SelectMany(g => g.Cheats).ToLookup(c => c.Id, c => c.Name);
+        IReadOnlyList<string> left = await CloseGamesAsync().ConfigureAwait(false);
+        return [.. left.Select(id => names[id].FirstOrDefault(id))];
+    }
+
+    /// <summary>The same without the window. Can be called from any thread, and does not need the one of the window.</summary>
+    internal async Task<IReadOnlyList<string>> CloseGamesAsync()
+    {
         await _services.Saved.ConfigureAwait(false);
         return await _services.Host.CloseAsync().ConfigureAwait(false);
     }

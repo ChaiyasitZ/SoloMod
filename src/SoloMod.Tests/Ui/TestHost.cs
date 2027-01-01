@@ -30,7 +30,7 @@ public sealed class TestHost : IAsyncDisposable
         Attach = _ => Task.FromResult(Game.Session);
         Host = new TrainerHost(
             new HostOptions(_directory.File("data"), Profiles, Steam) { ProcessNames = new FakeProcessNameSource() },
-            Processes, Device, new FakeCheatSounds(), _time, _ => [],
+            Processes, Device, _ => new FakeCheatSounds(), _time, _ => [],
             (request, ct) =>
             {
                 Requests.Enqueue(request);
@@ -61,6 +61,8 @@ public sealed class TestHost : IAsyncDisposable
     public MainViewModel Main { get; }
 
     public GameViewModel View => Main.SelectedGame!;
+
+    public string SettingsPath => _directory.File(Path.Combine("data", "settings.json"));
 
     private string Profiles => _directory.File("profiles");
 

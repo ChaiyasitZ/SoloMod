@@ -4,11 +4,15 @@
     <UseWPF>true</UseWPF>
     <AssemblyName>SoloMod</AssemblyName>
     <RootNamespace>SoloMod.UI</RootNamespace>
+    <StartupObject>SoloMod.UI.Program</StartupObject>
     <ApplicationManifest>app.manifest</ApplicationManifest>
   </PropertyGroup>
   <ItemGroup>
     <InternalsVisibleTo Include="SoloMod.Tests" />
     <Using Include="System.IO" />
+  </ItemGroup>
+  <ItemGroup>
+    <PackageReference Include="WPF-UI" Version="4.3.0" />
   </ItemGroup>
   <ItemGroup>
     <None Include="..\..\profiles\*.json" Link="profiles\%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />

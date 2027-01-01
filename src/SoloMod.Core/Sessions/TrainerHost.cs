@@ -44,9 +44,10 @@ public sealed class TrainerHost
 
     /// <param name="device">Disposed by <see cref="CloseAsync"/>.</param>
     public TrainerHost(
-        HostOptions options, IProcessList processes, IHotkeyDevice device, ICheatSounds sounds, TimeProvider time)
+        HostOptions options, IProcessList processes, IHotkeyDevice device, Func<ActivityLog, ICheatSounds> createSounds,
+        TimeProvider time)
         : this(
-            options, processes, device, sounds, time,
+            options, processes, device, createSounds, time,
             journal => CrashRecovery.Recover(journal, options.ProcessNames),
             (request, ct) => TrainerSession.AttachAsync(
                 request, new SessionOptions(JournalPath(options)) { ProcessNames = options.ProcessNames }, ct))
@@ -54,7 +55,8 @@ public sealed class TrainerHost
     }
 
     internal TrainerHost(
-        HostOptions options, IProcessList processes, IHotkeyDevice device, ICheatSounds sounds, TimeProvider time,
+        HostOptions options, IProcessList processes, IHotkeyDevice device, Func<ActivityLog, ICheatSounds> createSounds,
+        TimeProvider time,
         Func<PatchJournal, IReadOnlyList<(JournalEntry Entry, RestoreOutcome Outcome)>> recover,
         Func<AttachRequest, CancellationToken, Task<TrainerSession>> attach)
     {
@@ -67,7 +69,7 @@ public sealed class TrainerHost
         _loader = new ProfileLoader(options.ProfileDirectory);
         Log = new ActivityLog(time);
         Settings = new UserSettings(Path.Combine(options.DataDirectory, "settings.json"), Log);
-        Hotkeys = new HotkeyService(device, sounds, Log, Settings);
+        Hotkeys = new HotkeyService(device, createSounds(Log), Log, Settings);
     }
 
     /// <summary>Raised on a background thread after <see cref="Games"/> was replaced.</summary>

@@ -32,7 +32,7 @@ public sealed class TrainerHostTests : IAsyncLifetime
         Directory.CreateDirectory(Profiles);
         var options = new HostOptions(_directory.File("data"), Profiles, Steam) { ProcessNames = new FakeProcessNameSource() };
         _host = new TrainerHost(
-            options, _processes, _device, new FakeCheatSounds(), _time, _ => _recover(),
+            options, _processes, _device, _ => new FakeCheatSounds(), _time, _ => _recover(),
             (request, ct) =>
             {
                 _requests.Add(request);

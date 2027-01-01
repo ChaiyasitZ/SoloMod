@@ -64,7 +64,7 @@ public sealed class TrainerHostIntegrationTests : DummyGameTestBase
         {
             ProcessNames = new FakeProcessNameSource(),
         },
-        new SingleProcessList { ProcessId = Game.ProcessId }, new FakeHotkeyDevice(), new FakeCheatSounds(), TimeProvider.System);
+        new SingleProcessList { ProcessId = Game.ProcessId }, new FakeHotkeyDevice(), _ => new FakeCheatSounds(), TimeProvider.System);
 
     private byte[] ReadCode() =>
     [
