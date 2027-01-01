@@ -17,12 +17,13 @@ public sealed class PatchJournal(string filePath)
         RespectRequiredConstructorParameters = true,
     };
 
-    private readonly Lock _lock = new();
+    /// <summary>Shared, because every attached game has its own journal object for the same file.</summary>
+    private static readonly Lock FileLock = new();
 
     /// <summary>A damaged file is renamed to "*.corrupt" and treated as empty, because its addresses cannot be trusted.</summary>
     public IReadOnlyList<JournalEntry> Load()
     {
-        lock (_lock)
+        lock (FileLock)
         {
             if (!File.Exists(filePath))
             {
@@ -48,7 +49,7 @@ public sealed class PatchJournal(string filePath)
 
     public void Add(IReadOnlyList<JournalEntry> entries)
     {
-        lock (_lock)
+        lock (FileLock)
         {
             Save([.. Load(), .. entries]);
         }
@@ -56,7 +57,7 @@ public sealed class PatchJournal(string filePath)
 
     public void Remove(int processId, DateTime processStartTimeUtc, string cheatId)
     {
-        lock (_lock)
+        lock (FileLock)
         {
             Save([.. Load().Where(e =>
                 e.ProcessId != processId || e.ProcessStartTimeUtc != processStartTimeUtc || e.CheatId != cheatId)]);

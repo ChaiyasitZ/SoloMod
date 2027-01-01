@@ -33,6 +33,8 @@ public sealed class FakeGame : IDisposable
 
     public TrainerSession Session { get; }
 
+    public void CheckAntiCheat() => _monitor.CheckNow();
+
     /// <summary>Dispose the session first when a test needs its patches undone.</summary>
     public void Dispose() => _directory.Dispose();
 }

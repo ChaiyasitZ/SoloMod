@@ -31,6 +31,14 @@ public sealed class PatchJournalTests : IDisposable
     }
 
     [Fact]
+    public void Add_FromTwoGamesAtOnce_LosesNothing()
+    {
+        Parallel.For(0, 40, i => new PatchJournal(_path).Add([Entry($"cheat{i}", 0x1000)]));
+
+        Assert.Equal(40, new PatchJournal(_path).Load().Count);
+    }
+
+    [Fact]
     public void Remove_OnlyTouchesThatCheatOfThatProcess()
     {
         var journal = new PatchJournal(_path);
