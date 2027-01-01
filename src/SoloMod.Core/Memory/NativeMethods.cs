@@ -9,7 +9,7 @@ internal sealed class SafeKernelHandle() : SafeHandleZeroOrMinusOneIsInvalid(own
     protected override bool ReleaseHandle() => NativeMethods.CloseHandle(handle);
 }
 
-/// <summary>Every P/Invoke of the memory engine. Structures use the x64 layout.</summary>
+/// <summary>Every P/Invoke of the project. Structures use the x64 layout.</summary>
 internal static unsafe partial class NativeMethods
 {
     public const uint ProcessVmOperation = 0x0008;
@@ -48,6 +48,28 @@ internal static unsafe partial class NativeMethods
     public const int ContextAlignment = 16;
     public const int ContextFlagsOffset = 0x30;
     public const int ContextRipOffset = 0xF8;
+
+    public const int ErrorHotkeyAlreadyRegistered = 1409;
+    public const uint ModNoRepeat = 0x4000;
+    public const int VirtualKeyNumLock = 0x90;
+    public const uint EventSystemForeground = 0x0003;
+    public const uint WmTimer = 0x0113;
+    public const uint WmHotkey = 0x0312;
+    public const uint WmApp = 0x8000;
+
+    /// <summary>MSG</summary>
+    [StructLayout(LayoutKind.Sequential)]
+    public struct Message
+    {
+        public nint Window;
+        public uint Id;
+        public nuint WParam;
+        public nint LParam;
+        public uint Time;
+        public int X;
+        public int Y;
+        public uint Private;
+    }
 
     [StructLayout(LayoutKind.Sequential)]
     public struct ModuleInformation
@@ -118,6 +140,7 @@ internal static unsafe partial class NativeMethods
     public static partial int NtGetNextThread(
         SafeProcessHandle process, nint previousThread, uint desiredAccess, uint attributes, uint flags,
         out SafeKernelHandle thread);
+
     [LibraryImport("kernel32.dll", SetLastError = true)]
     public static partial uint SuspendThread(SafeKernelHandle thread);
 
@@ -144,4 +167,53 @@ internal static unsafe partial class NativeMethods
     [return: MarshalAs(UnmanagedType.Bool)]
     public static partial bool GetModuleInformation(
         SafeProcessHandle process, nint module, out ModuleInformation information, uint size);
+
+    [LibraryImport("kernel32.dll")]
+    public static partial uint GetCurrentThreadId();
+
+    [LibraryImport("user32.dll", SetLastError = true)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    public static partial bool RegisterHotKey(nint window, int id, uint modifiers, uint virtualKey);
+
+    [LibraryImport("user32.dll", SetLastError = true)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    public static partial bool UnregisterHotKey(nint window, int id);
+
+    [LibraryImport("user32.dll", EntryPoint = "GetMessageW", SetLastError = true)]
+    public static partial int GetMessage(out Message message, nint window, uint first, uint last);
+
+    [LibraryImport("user32.dll", EntryPoint = "PeekMessageW")]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    public static partial bool PeekMessage(out Message message, nint window, uint first, uint last, uint remove);
+
+    [LibraryImport("user32.dll", EntryPoint = "PostThreadMessageW", SetLastError = true)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    public static partial bool PostThreadMessage(uint threadId, uint message, nuint wParam, nint lParam);
+
+    [LibraryImport("user32.dll", SetLastError = true)]
+    public static partial nuint SetTimer(nint window, nuint id, uint milliseconds, nint callback);
+
+    [LibraryImport("user32.dll", SetLastError = true)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    public static partial bool KillTimer(nint window, nuint id);
+
+    [LibraryImport("user32.dll")]
+    public static partial nint SetWinEventHook(
+        uint first, uint last, nint module,
+        delegate* unmanaged[Stdcall]<nint, uint, nint, int, int, uint, uint, void> callback, uint processId, uint threadId,
+        uint flags);
+
+    [LibraryImport("user32.dll")]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    public static partial bool UnhookWinEvent(nint hook);
+
+    [LibraryImport("user32.dll")]
+    public static partial nint GetForegroundWindow();
+
+    [LibraryImport("user32.dll", SetLastError = true)]
+    public static partial uint GetWindowThreadProcessId(nint window, out uint processId);
+
+    /// <summary>Only for NumLock. Nothing here may look at keys that were not registered.</summary>
+    [LibraryImport("user32.dll")]
+    public static partial short GetKeyState(int virtualKey);
 }
