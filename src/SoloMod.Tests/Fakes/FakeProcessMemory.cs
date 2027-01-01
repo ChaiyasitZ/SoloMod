@@ -19,6 +19,9 @@ public sealed class FakeProcessMemory : IProcessMemory
 
     public bool HasExited { get; set; }
 
+    /// <summary>The memory is gone already, but Windows does not report the exit yet.</summary>
+    public bool IsClosing { get; set; }
+
     public int ReadCount { get; private set; }
 
     public int WriteCount { get; private set; }
@@ -41,6 +44,8 @@ public sealed class FakeProcessMemory : IProcessMemory
 
     public void AddRegion(ulong address, int size, bool readable = true, bool executable = false) =>
         _regions.Add(new Region(address, new byte[size], readable, executable));
+
+    public void RemoveRegion(ulong address) => _regions.RemoveAll(r => r.Base == address);
 
     public void Poke(ulong address, params byte[] data)
     {
@@ -82,7 +87,7 @@ public sealed class FakeProcessMemory : IProcessMemory
                 readable &= region.Readable;
                 region.Data.AsSpan(offset, count).CopyTo(buffer.AsSpan(index));
             });
-            if (HasExited || !found || !readable)
+            if (HasExited || IsClosing || !found || !readable)
             {
                 return false;
             }
@@ -133,7 +138,8 @@ public sealed class FakeProcessMemory : IProcessMemory
         CodeWriteCount++;
         Poke(address, replacement.ToArray());
     }
-    public IReadOnlyList<ModuleInfo> GetModules() => Modules;
+
+    public IReadOnlyList<ModuleInfo> GetModules() => HasExited || IsClosing ? [] : Modules;
 
     public IReadOnlyList<MemoryRegion> GetRegions(nuint start, nuint size) =>
     [

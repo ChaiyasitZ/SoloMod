@@ -164,6 +164,36 @@ public sealed class PatchManagerTests : IDisposable
     }
 
     [Fact]
+    public void Restore_GameIsClosing_ReportsTargetExited()
+    {
+        _patches.Apply("health", [Site(100)]);
+        _memory.IsClosing = true;
+
+        Assert.Equal(RestoreOutcome.TargetExited, _patches.Restore("health"));
+        Assert.Empty(_journal.Load());
+    }
+
+    [Fact]
+    public void Restore_GameStartsClosingDuringTheWrite_ReportsTargetExited()
+    {
+        _patches.Apply("health", [Site(100)]);
+        _memory.BeforeWriteCode = () => _memory.IsClosing = true;
+
+        Assert.Equal(RestoreOutcome.TargetExited, _patches.Restore("health"));
+        Assert.Empty(_journal.Load());
+    }
+
+    [Fact]
+    public void Restore_ModuleUnloaded_ReportsConflict()
+    {
+        _memory.Modules = [new ModuleInfo("game.exe", 0x400000, 0x1000)];
+        _patches.Apply("health", [Site(100)]);
+        _memory.RemoveRegion(Code);
+
+        Assert.Equal(RestoreOutcome.Conflict, _patches.Restore("health"));
+    }
+
+    [Fact]
     public void Restore_MixedSites_ReportsTheWorstOutcome()
     {
         _patches.Apply("health", [Site(100), Site(200)]);

@@ -345,7 +345,6 @@ public static class GameCatalog
 
 ## นอกแผนนี้
 
-- ข้อที่เลื่อนจากรีวิว Phase 1: ข้อความ Conflict ตอนเกมกำลังปิด และสถานะ freeze ที่ยังเป็น `Active` เมื่อ Guard ตรวจไม่สำเร็จ ต้องแก้ก่อน Phase 4
 - การจอง Hotkey และเสียง (Phase 3), UI, เปิดเกม และขอ Admin (Phase 4)
 
 ## ความครอบคลุมของ PRD

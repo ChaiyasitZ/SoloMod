@@ -65,6 +65,29 @@ public sealed class PatchRestoreTests : DummyGameTestBase
     }
 
     [Fact]
+    public async Task Restore_WhileTheGameIsClosing_ReturnsTargetExited()
+    {
+        // Once in advance: compiling these methods takes longer than the moment that is tested here.
+        _patches.Apply("health", [Site]);
+        _patches.Restore("health");
+        Assert.False(Memory.HasExited);
+        _patches.Apply("health", [Site]);
+        using var process = System.Diagnostics.Process.GetProcessById(Game.ProcessId);
+        byte[] code = new byte[1];
+        Task kill = Task.Run(process.Kill);
+
+        // The memory disappears well under a millisecond before Windows reports the exit, so do not wait in between.
+        while (Memory.TryRead(Site.Address, code))
+        {
+        }
+
+        RestoreOutcome outcome = _patches.Restore("health");
+        await kill;
+
+        Assert.Equal(RestoreOutcome.TargetExited, outcome);
+    }
+
+    [Fact]
     public void Recover_WithAntiCheatRunning_LeavesTheGameAlone()
     {
         _patches.Apply("health", [Site]);

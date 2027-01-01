@@ -107,8 +107,7 @@ public sealed class PatchManager(IProcessMemory memory, PatchJournal journal)
         byte[] current = new byte[site.Original.Length];
         if (!memory.TryRead(site.Address, current))
         {
-            // Still running but unreadable means that the module, and the patch with it, was unloaded.
-            return memory.HasExited ? RestoreOutcome.TargetExited : RestoreOutcome.Conflict;
+            return ExplainUnreadable(memory);
         }
 
         if (current.AsSpan().SequenceEqual(site.Original))
@@ -131,9 +130,17 @@ public sealed class PatchManager(IProcessMemory memory, PatchJournal journal)
         }
         catch (Exception error) when (error is CodeBusyException or Win32Exception or InvalidOperationException)
         {
-            return memory.HasExited ? RestoreOutcome.TargetExited : RestoreOutcome.Failed;
+            // Only code that is really gone may be forgotten. Anything else is tried again.
+            return memory.TryRead(site.Address, current) ? RestoreOutcome.Failed : ExplainUnreadable(memory);
         }
     }
+
+    /// <summary>
+    /// A closing game loses its memory shortly before Windows reports the exit, and then its modules cannot be listed
+    /// either. If they can, only the module with the patch was unloaded.
+    /// </summary>
+    private static RestoreOutcome ExplainUnreadable(IProcessMemory memory) =>
+        memory.HasExited || memory.GetModules().Count == 0 ? RestoreOutcome.TargetExited : RestoreOutcome.Conflict;
 
     private static bool Overlaps(PatchSite a, PatchSite b) =>
         a.Address < b.Address + (nuint)b.Original.Length && b.Address < a.Address + (nuint)a.Original.Length;
