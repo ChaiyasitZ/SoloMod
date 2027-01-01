@@ -296,3 +296,13 @@ public sealed class CheatSounds(ActivityLog log) : ICheatSounds
 | แจ้งปุ่มถูกจอง ปุ่มซ้ำ และ NumLock ปิด | 2, 3 (ข้อมูลพร้อม ส่วนการแสดงผลอยู่ Phase 4) |
 | ภายใน 200 ms ใน Borderless และ Fullscreen | 1, 5 |
 | ไม่ทำงานในโปรแกรมอื่น | 2, 5 |
+
+## ข้อเล็กจากรีวิว Phase 3 ที่เลื่อนไว้
+
+ให้ตัดสินใจตอนเขียนแผน Phase 4
+
+- ปิด `GameConnector` โดยไม่ `Unwatch` ก่อน: ปุ่มยังถูกจองและสถานะยังเป็น `Ready` จนกว่าจะสลับหน้าต่าง
+- สอง Profile ที่ใช้ `.exe` เดียวกัน: แสดง `Ready` ทั้งคู่ แต่ปุ่มของ Profile แรกเท่านั้นที่ทำงาน
+- Freeze ที่ยังเขียนค่าไม่ได้: เล่นเสียง "เปิด" ทั้งที่ค่ายังไม่ถูกล็อก
+- `HotkeyDesktopTests.DisposeAsync` หยุดที่ข้อผิดพลาดแรก ทำให้ device อาจค้างไปถึงเทสถัดไป
+- UI ห้ามใช้ `Dispatcher.Invoke` ใน event ของ device ขณะที่ UI thread กำลังปิด device เพราะจะค้าง
