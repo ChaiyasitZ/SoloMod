@@ -1,4 +1,4 @@
-// A fake single-player game used as the target for MyTrainer integration tests.
+// A fake single-player game used as the target for SoloMod integration tests.
 // Reads one command per line from stdin and answers with one JSON line on stdout.
 #include <windows.h>
 

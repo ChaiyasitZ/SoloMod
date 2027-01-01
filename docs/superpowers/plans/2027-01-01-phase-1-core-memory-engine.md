@@ -2,7 +2,7 @@
 
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
-**Goal:** สร้าง `MyTrainer.Core` ที่อ่าน เขียน freeze patch และ restore หน่วยความจำของ DummyGame ได้อย่างปลอดภัย พร้อมเทสอัตโนมัติ
+**Goal:** สร้าง `SoloMod.Core` ที่อ่าน เขียน freeze patch และ restore หน่วยความจำของ DummyGame ได้อย่างปลอดภัย พร้อมเทสอัตโนมัติ
 
 **Architecture:** `ProcessMemory` เป็นจุดเดียวที่แตะ Windows API และตรวจ `IWriteGate` ก่อนเขียนทุกครั้ง ส่วน resolver, scanner, patch และ freeze ทำงานผ่าน `IProcessMemory` จึงเทสด้วยของปลอมได้ `TrainerSession` ประกอบทุกส่วนและคุมลำดับการปิด
 
@@ -34,22 +34,22 @@
 
 | ไฟล์ | หน้าที่ |
 |---|---|
-| `global.json`, `Directory.Build.props`, `.gitignore`, `MyTrainer.slnx` | ตั้งค่า build |
+| `global.json`, `Directory.Build.props`, `.gitignore`, `SoloMod.slnx` | ตั้งค่า build |
 | `scripts/build-dummygame.cmd` | หา MSVC ผ่าน `vswhere` แล้ว build |
 | `src/DummyGame/main.cpp` | เกมจำลอง |
-| `src/MyTrainer.Core/Memory/NativeMethods.cs` | P/Invoke ทั้งหมด |
-| `src/MyTrainer.Core/Memory/IProcessMemory.cs` | interface, `ModuleInfo`, `MemoryRegion` |
-| `src/MyTrainer.Core/Memory/ProcessMemory.cs` | อ่าน เขียน และข้อมูล process |
-| `src/MyTrainer.Core/Memory/ThreadSuspender.cs` | พักและปล่อย thread |
-| `src/MyTrainer.Core/Memory/GameValue.cs` | แปลงค่ากับ bytes |
-| `src/MyTrainer.Core/Memory/PointerResolver.cs` | `PointerPath` และการเดิน chain |
-| `src/MyTrainer.Core/Memory/AobPattern.cs`, `AobScanner.cs` | แปลงและค้นหา pattern |
-| `src/MyTrainer.Core/Memory/PatchJournal.cs`, `PatchManager.cs`, `CrashRecovery.cs` | patch, restore, กู้คืน |
-| `src/MyTrainer.Core/Memory/FreezeService.cs` | loop เขียนซ้ำ |
-| `src/MyTrainer.Core/Memory/MemoryExceptions.cs` | exception ของ Core |
-| `src/MyTrainer.Core/Safety/AntiCheatGuard.cs`, `AntiCheatMonitor.cs`, `IWriteGate.cs` | Guard |
-| `src/MyTrainer.Core/Sessions/TrainerSession.cs` | ประกอบทุกส่วน |
-| `src/MyTrainer.Tests/Fakes/`, `Harness/`, `Unit/`, `Integration/` | เทส |
+| `src/SoloMod.Core/Memory/NativeMethods.cs` | P/Invoke ทั้งหมด |
+| `src/SoloMod.Core/Memory/IProcessMemory.cs` | interface, `ModuleInfo`, `MemoryRegion` |
+| `src/SoloMod.Core/Memory/ProcessMemory.cs` | อ่าน เขียน และข้อมูล process |
+| `src/SoloMod.Core/Memory/ThreadSuspender.cs` | พักและปล่อย thread |
+| `src/SoloMod.Core/Memory/GameValue.cs` | แปลงค่ากับ bytes |
+| `src/SoloMod.Core/Memory/PointerResolver.cs` | `PointerPath` และการเดิน chain |
+| `src/SoloMod.Core/Memory/AobPattern.cs`, `AobScanner.cs` | แปลงและค้นหา pattern |
+| `src/SoloMod.Core/Memory/PatchJournal.cs`, `PatchManager.cs`, `CrashRecovery.cs` | patch, restore, กู้คืน |
+| `src/SoloMod.Core/Memory/FreezeService.cs` | loop เขียนซ้ำ |
+| `src/SoloMod.Core/Memory/MemoryExceptions.cs` | exception ของ Core |
+| `src/SoloMod.Core/Safety/AntiCheatGuard.cs`, `AntiCheatMonitor.cs`, `IWriteGate.cs` | Guard |
+| `src/SoloMod.Core/Sessions/TrainerSession.cs` | ประกอบทุกส่วน |
+| `src/SoloMod.Tests/Fakes/`, `Harness/`, `Unit/`, `Integration/` | เทส |
 
 ---
 
@@ -66,8 +66,8 @@
 
 **Files:**
 - Create: ไฟล์ตั้งค่า build ทั้งหมด, `scripts/build-dummygame.cmd`, `src/DummyGame/main.cpp`, โปรเจกต์ Core และ Tests
-- Create: `src/MyTrainer.Tests/Harness/DummyGameProcess.cs`
-- Test: `src/MyTrainer.Tests/Integration/DummyGameTests.cs`
+- Create: `src/SoloMod.Tests/Harness/DummyGameProcess.cs`
+- Test: `src/SoloMod.Tests/Integration/DummyGameTests.cs`
 
 **Interfaces — Produces:**
 
@@ -129,7 +129,7 @@ Machine code วางใน section `.stub` (`#pragma section(".stub", read, ex
   - `Respawn_ChangesStatsAddress`: address ต่างจากเดิม และ HP เป็น 100
   - `Unload_ReportsNotLoaded`: `Loaded` เป็น false
   - `Hammer_IncrementsCounter`: counter เพิ่มขึ้นหลัง start
-- [ ] **Step 3:** รัน `dotnet test MyTrainer.slnx --filter "Category=Integration"`
+- [ ] **Step 3:** รัน `dotnet test SoloMod.slnx --filter "Category=Integration"`
   Expected: FAIL พร้อมข้อความให้รัน `scripts\build-dummygame.cmd` (ไม่ใช่ skip)
 - [ ] **Step 4:** เขียน `main.cpp` และ build script โดยใช้ `cl /std:c++17 /EHsc /O2 /MT` กับ `/link /INCREMENTAL:NO /OPT:NOICF` เปิด ASLR ไว้ ผลลัพธ์อยู่ที่ `artifacts/dummygame/DummyGame.exe`
 - [ ] **Step 5:** รัน `.\scripts\build-dummygame.cmd` แล้วรันเทสซ้ำ
@@ -161,7 +161,7 @@ public sealed class AobPattern
   - `FindAll_Overlapping`: `"AA AA AA AA"` ใน `AA` ห้าตัวได้ `[0, 1]`
   - `FindAll_DataShorterThanPattern`: ได้รายการว่าง
   - `FindAll_StopsAtMaxMatches`
-- [ ] **Step 2:** รัน `dotnet test MyTrainer.slnx --filter "FullyQualifiedName~AobPatternTests"` Expected: FAIL เพราะไม่มี type
+- [ ] **Step 2:** รัน `dotnet test SoloMod.slnx --filter "FullyQualifiedName~AobPatternTests"` Expected: FAIL เพราะไม่มี type
 - [ ] **Step 3:** เขียน `AobPattern` โดยใช้ `IndexOf` หา byte จริงตัวแรกแล้วค่อยเทียบทั้ง pattern
 - [ ] **Step 4:** รันซ้ำ Expected: PASS
 - [ ] **Step 5:** Commit `feat: add AOB pattern parser and matcher`
@@ -495,7 +495,7 @@ public sealed class PatternMatchException : Exception { public int Expected { ge
 - [ ] **Step 2:** รันคลาสนี้ Expected: FAIL
 - [ ] **Step 3:** เขียน `AttachAsync` ตามลำดับ: ตรวจการยืนยัน → Guard ตรวจ process → เปิด handle → รอ module ทุก 250 ms → Guard ตรวจพร้อม module → เริ่ม monitor → `Attached` ขั้นใดล้มเหลวต้องปิด handle
 - [ ] **Step 4:** เขียน `DisposeAsync` ตามลำดับ: หยุด freeze → `RestoreAll` → หยุด monitor → ปิด handle เรียกซ้ำได้ เมื่อ monitor แจ้ง `Blocked` ให้หยุด freeze และปิด handle ทันทีโดยข้าม `RestoreAll` (เทสจึงต้องอ่าน bytes ผ่าน `ProcessMemory` ของตัวเอง)
-- [ ] **Step 5:** รัน `dotnet test MyTrainer.slnx` ติดกัน 3 รอบ Expected: PASS ทุกรอบ และไม่มี DummyGame ค้าง
+- [ ] **Step 5:** รัน `dotnet test SoloMod.slnx` ติดกัน 3 รอบ Expected: PASS ทุกรอบ และไม่มี DummyGame ค้าง
 - [ ] **Step 6:** อัปเดตสถานะใน `CLAUDE.md` แล้ว commit `feat: add trainer session`
 
 ---
@@ -503,8 +503,8 @@ public sealed class PatternMatchException : Exception { public int Expected { ge
 ## เกณฑ์จบ Phase 1
 
 - [ ] เทสทั้งหมดผ่าน 3 รอบติดกันโดยไม่ใช้ Admin
-- [ ] `dotnet build MyTrainer.slnx -c Release` ไม่มี warning
-- [ ] ค้น `WriteProcessMemory` ใน `src/MyTrainer.Core` พบเฉพาะ `NativeMethods.cs` และ `ProcessMemory.cs`
+- [ ] `dotnet build SoloMod.slnx -c Release` ไม่มี warning
+- [ ] ค้น `WriteProcessMemory` ใน `src/SoloMod.Core` พบเฉพาะ `NativeMethods.cs` และ `ProcessMemory.cs`
 - [ ] ค้น `PROCESS_ALL_ACCESS` ใน `src/` ไม่พบ
 
 ## ความครอบคลุมของ PRD

@@ -1,6 +1,6 @@
 # CLAUDE.md
 
-MyTrainer: trainer ส่วนตัวสำหรับเกม Steam แบบเล่นคนเดียว (Windows x64, .NET 10, WPF)
+SoloMod: trainer ส่วนตัวสำหรับเกม Steam แบบเล่นคนเดียว (Windows x64, .NET 10, WPF)
 
 - สเปก: `PRD.md` เป็นแหล่งอ้างอิงหลัก ถ้าโค้ดกับ PRD ขัดกันให้ถามก่อน
 - แผนปัจจุบัน: `docs/superpowers/plans/2027-01-01-phase-1-core-memory-engine.md`
@@ -12,9 +12,9 @@ MyTrainer: trainer ส่วนตัวสำหรับเกม Steam แบ
 
 ```powershell
 .\scripts\build-dummygame.cmd                              # ต้องรันก่อน Integration Test
-dotnet build MyTrainer.slnx
-dotnet test MyTrainer.slnx --filter "Category=Unit"
-dotnet test MyTrainer.slnx --filter "Category=Integration"
+dotnet build SoloMod.slnx
+dotnet test SoloMod.slnx --filter "Category=Unit"
+dotnet test SoloMod.slnx --filter "Category=Integration"
 ```
 
 ไม่ต้องรัน terminal เป็น Admin ถ้าเทสต้องใช้ Admin แปลว่ามีอะไรผิด
@@ -40,7 +40,7 @@ dotnet test MyTrainer.slnx --filter "Category=Integration"
 
 ## ข้อตกลงโค้ด
 
-- `MyTrainer.Core` ห้ามอ้างอิง WPF
+- `SoloMod.Core` ห้ามอ้างอิง WPF
 - P/Invoke อยู่ใน `NativeMethods.cs` ที่เดียว ใช้ `LibraryImport`, `SetLastError = true` และ `SafeHandle`
 - แปลงตัวเลขด้วย `CultureInfo.InvariantCulture`
 - Nullable เปิด และ warning เป็น error

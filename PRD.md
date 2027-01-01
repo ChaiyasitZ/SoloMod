@@ -2,7 +2,7 @@
 
 | | |
 |---|---|
-| ชื่อชั่วคราว | MyTrainer |
+| ชื่อโปรเจกต์ | SoloMod |
 | เวอร์ชันเอกสาร | 1.1 (2027-01-01) |
 | สถานะ | รอรีวิวก่อนเริ่ม Phase 1 |
 
@@ -110,7 +110,7 @@ Desktop app บน Windows x64 สำหรับเปิด-ปิดฟัง
 
 #### FR-03.5 กู้คืนหลัง Trainer แครช
 
-- บันทึก PID, เวลาเริ่ม process, address, bytes เดิม และ bytes ใหม่ ลง `%LOCALAPPDATA%\MyTrainer\patch-journal.json` **ก่อน** patch
+- บันทึก PID, เวลาเริ่ม process, address, bytes เดิม และ bytes ใหม่ ลง `%LOCALAPPDATA%\SoloMod\patch-journal.json` **ก่อน** patch
 - เมื่อเปิดแอปใหม่ ถ้า process เดิมยังอยู่ให้คืน bytes ตามกติกา FR-03.4 ถ้าไม่อยู่แล้วให้ลบรายการทิ้ง
 
 **เกณฑ์ผ่านของ FR-03**
@@ -275,19 +275,19 @@ Core ต้องปฏิเสธการ attach ที่ไม่มีก�
 SoloMod/
 ├── PRD.md
 ├── CLAUDE.md
-├── MyTrainer.slnx
+├── SoloMod.slnx
 ├── docs/superpowers/plans/
 ├── scripts/                  # build DummyGame
 ├── src/
-│   ├── MyTrainer.Core/       # Logic ล้วน ไม่อ้างอิง WPF
+│   ├── SoloMod.Core/       # Logic ล้วน ไม่อ้างอิง WPF
 │   │   ├── Memory/
 │   │   ├── Safety/
 │   │   ├── Sessions/
 │   │   ├── Profiles/         # Phase 2
 │   │   ├── Steam/            # Phase 2
 │   │   └── Hotkeys/          # Phase 3
-│   ├── MyTrainer.UI/         # Phase 4
-│   ├── MyTrainer.Tests/
+│   ├── SoloMod.UI/         # Phase 4
+│   ├── SoloMod.Tests/
 │   └── DummyGame/            # C++ native
 └── profiles/                 # Phase 2
 ```

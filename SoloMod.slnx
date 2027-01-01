@@ -1,0 +1,6 @@
+<Solution>
+  <Folder Name="/src/">
+    <Project Path="src/SoloMod.Core/SoloMod.Core.csproj" />
+    <Project Path="src/SoloMod.Tests/SoloMod.Tests.csproj" />
+  </Folder>
+</Solution>
