@@ -3,8 +3,8 @@
 | | |
 |---|---|
 | ชื่อโปรเจกต์ | SoloMod |
-| เวอร์ชันเอกสาร | 1.1 (2027-01-01) |
-| สถานะ | รอรีวิวก่อนเริ่ม Phase 1 |
+| เวอร์ชันเอกสาร | 1.2 (2027-01-01) |
+| สถานะ | Phase 1 เสร็จ, Phase 2 รอรีวิวแผน |
 
 ## 1. ภาพรวม
 
@@ -59,7 +59,11 @@ Desktop app บน Windows x64 สำหรับเปิด-ปิดฟัง
 
 ค้นหา process ทุก 1 วินาที และทำงานตามสถานะนี้
 
-`Waiting → Attaching → Attached → Waiting` โดยเข้า `Blocked` ได้จากทุกสถานะ
+`Waiting → AwaitingConfirmation → Attaching → Attached → Waiting`
+
+- `AwaitingConfirmation` คือพบเกมแล้ว รอผู้ใช้ยืนยันว่าเล่นคนเดียว (SR-02)
+- ระหว่าง attach หรือหลังจากนั้นอาจเป็น `Blocked` (พบ Anti-Cheat), `AccessDenied` (ต้องใช้ Admin) หรือ `Failed`
+- เกมปิดหรือ PID เปลี่ยน ให้กลับเป็น `Waiting` และต้องยืนยันใหม่
 
 - `Attaching` คือพบ process แล้วแต่ module ยังไม่พร้อม ให้ลองใหม่ทุก 250 ms นานสุด 30 วินาที
 - ขอสิทธิ์ handle เฉพาะ `PROCESS_VM_READ | PROCESS_VM_WRITE | PROCESS_VM_OPERATION | PROCESS_QUERY_INFORMATION | SYNCHRONIZE` ห้ามใช้ `PROCESS_ALL_ACCESS`
@@ -230,7 +234,8 @@ Desktop app บน Windows x64 สำหรับเปิด-ปิดฟัง
 | `expected_bytes`, `patch_bytes` | `aob_patch` | จำเป็น ยาวเท่ากัน 1–64 bytes ห้ามมี wildcard |
 | `mode` | pointer | `set` หรือ `freeze` |
 | `base_offset`, `offsets` | pointer | hex string นำหน้าด้วย `0x` offset ติดลบเขียน `-0x10` |
-| `default_value`, `min`, `max` | pointer | อยู่ในช่วงของ `value_type` และ `min ≤ default_value ≤ max` |
+| `default_value` | pointer | จำเป็น |
+| `min`, `max`, `step` | pointer | ไม่บังคับ ถ้าไม่ระบุใช้ช่วงเต็มของ `value_type` โดย `min ≤ default_value ≤ max` |
 
 สำหรับ `aob_pointer` ตำแหน่ง pointer คือ `match + instruction_end + int32(match + displacement_offset)` ซึ่งใช้แทน `module_base + base_offset` ใน FR-03.1
 

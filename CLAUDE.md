@@ -3,8 +3,8 @@
 SoloMod: trainer ส่วนตัวสำหรับเกม Steam แบบเล่นคนเดียว (Windows x64, .NET 10, WPF)
 
 - สเปก: `PRD.md` เป็นแหล่งอ้างอิงหลัก ถ้าโค้ดกับ PRD ขัดกันให้ถามก่อน
-- แผนปัจจุบัน: `docs/superpowers/plans/2027-01-01-phase-1-core-memory-engine.md`
-- สถานะ: Phase 1 เสร็จ (Core engine + DummyGame) ถัดไปคือ Phase 2 ซึ่งยังไม่มีแผน
+- แผนปัจจุบัน: `docs/superpowers/plans/2027-01-01-phase-2-profiles-and-steam.md`
+- สถานะ: Phase 1 เสร็จ (Core engine + DummyGame) Phase 2 มีแผนแล้ว รอผู้ใช้อนุมัติก่อนเขียนโค้ด
 
 ตอบผู้ใช้เป็นภาษาไทย ชื่อในโค้ดและ commit message เป็นภาษาอังกฤษ
 
