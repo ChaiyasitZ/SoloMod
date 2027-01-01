@@ -32,6 +32,11 @@ public sealed class PatchManager(IProcessMemory memory, PatchJournal journal)
     {
         lock (_lock)
         {
+            if (sites.Count == 0 || sites.Any(s => s.Original.Length == 0 || s.Original.Length != s.Replacement.Length))
+            {
+                throw new ArgumentException("Original and replacement code must have the same, non-zero length.", nameof(sites));
+            }
+
             EnsureNoConflict(cheatId, sites);
 
             // On disk first: if the trainer dies right after writing the code, the next run can undo it.

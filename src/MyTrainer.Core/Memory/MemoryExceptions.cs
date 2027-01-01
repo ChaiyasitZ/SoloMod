@@ -29,3 +29,19 @@ public sealed class CodeBusyException(nuint address)
 
 /// <summary>Two patches would change the same code.</summary>
 public sealed class PatchConflictException(string message) : Exception(message);
+
+/// <summary>The user has not confirmed that they are playing alone and offline.</summary>
+public sealed class ConsentRequiredException()
+    : Exception("Confirm that you are playing alone and offline before attaching.");
+
+public sealed class ModuleNotFoundException(string moduleName)
+    : Exception($"Module '{moduleName}' is not loaded in the game.");
+
+/// <summary>The pattern does not identify the code clearly, so nothing was written.</summary>
+public sealed class PatternMatchException(int expected, int found)
+    : Exception($"The pattern was found {found} times instead of {expected}.")
+{
+    public int Expected { get; } = expected;
+
+    public int Found { get; } = found;
+}

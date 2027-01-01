@@ -100,6 +100,18 @@ public sealed class PatchManagerTests : IDisposable
         Assert.Throws<PatchConflictException>(() => _patches.Apply("health", [Site(200)]));
     }
 
+    [Theory]
+    [InlineData(0, 0)]
+    [InlineData(5, 4)]
+    public void Apply_InvalidLengths_ThrowsBeforeTheJournal(int originalLength, int replacementLength)
+    {
+        var site = new PatchSite((nuint)Code + 100, Original[..originalLength], Nops[..replacementLength]);
+
+        Assert.Throws<ArgumentException>(() => _patches.Apply("health", [site]));
+        Assert.Empty(_journal.Load());
+        Assert.Equal(RestoreOutcome.NotApplied, _patches.Restore("health"));
+    }
+
     [Fact]
     public void Restore_PutsBytesBackAndForgetsThePatch()
     {

@@ -4,13 +4,11 @@ MyTrainer: trainer ส่วนตัวสำหรับเกม Steam แบ
 
 - สเปก: `PRD.md` เป็นแหล่งอ้างอิงหลัก ถ้าโค้ดกับ PRD ขัดกันให้ถามก่อน
 - แผนปัจจุบัน: `docs/superpowers/plans/2027-01-01-phase-1-core-memory-engine.md`
-- สถานะ: ยังไม่มีโค้ด รอเริ่ม Phase 1
+- สถานะ: Phase 1 เสร็จ (Core engine + DummyGame) ถัดไปคือ Phase 2 ซึ่งยังไม่มีแผน
 
 ตอบผู้ใช้เป็นภาษาไทย ชื่อในโค้ดและ commit message เป็นภาษาอังกฤษ
 
 ## คำสั่ง
-
-ใช้ได้หลังทำ Task 1 ของแผน Phase 1 เสร็จ
 
 ```powershell
 .\scripts\build-dummygame.cmd                              # ต้องรันก่อน Integration Test
@@ -54,5 +52,6 @@ dotnet test MyTrainer.slnx --filter "Category=Integration"
 - `DummyGame` RVA เปลี่ยนทุกครั้งที่ build ให้อ่านจากคำสั่ง `info` ห้าม hardcode
 - `EnumProcessModulesEx` ล้มเหลวด้วย error 299 ได้ตอน process เพิ่งเปิด ให้ retry
 - `SuspendThread` คืนค่าก่อน thread หยุดจริง ต้องเรียก `GetThreadContext` เพื่อรอให้หยุด
+- ไล่ thread ด้วย `NtGetNextThread` เท่านั้น Toolhelp snapshot ทำให้เกมค้างราว 95 ms ต่อการ patch หนึ่งครั้ง
 - `global.json` ตรึง SDK 10 ไว้ แม้เครื่องมี SDK 11 สำหรับ csharp-ls
 - `.exe` ที่ build แล้วรันไม่ได้ อาจเป็น Smart App Control ให้แจ้งผู้ใช้ ห้ามแก้ค่าความปลอดภัยเอง
