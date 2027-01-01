@@ -252,7 +252,8 @@ public sealed class TrainerHostTests : IAsyncLifetime
 
         Assert.Same(game, Assert.Single(_host.Games).Connector);
         Assert.Equal(ConnectionState.Attached, game.State);
-        Assert.Equal(["health"], game.Cheats!.ActiveCheats);
+        Assert.Empty(game.Cheats!.ActiveCheats); // As with every other reload (PRD FR-05).
+        Assert.Equal(Original, _game.Memory.Peek(Code, 5));
         Assert.Contains(_host.Log.Entries, e => e.Level == LogLevel.Warning && e.Message.Contains("stays"));
 
         _processes.Run([]);
@@ -345,7 +346,7 @@ public sealed class TrainerHostTests : IAsyncLifetime
         Task enable = game.Cheats!.EnableAsync("health", null, CancellationToken.None);
         Assert.True(reading.Wait(Patience));
 
-        Task<IReadOnlyList<string>> close = _host.CloseAsync();
+        Task<IReadOnlyList<PatchLeft>> close = _host.CloseAsync();
         go.Set();
 
         Assert.Empty(await close.WaitAsync(Patience));
@@ -385,9 +386,9 @@ public sealed class TrainerHostTests : IAsyncLifetime
         await game.Cheats!.EnableAsync("health", null, CancellationToken.None);
         _game.Memory.BusyCode.Add(Code);
 
-        Assert.Equal(["health"], await _host.CloseAsync().WaitAsync(Patience));
+        Assert.Equal([new PatchLeft("Game", "health", "Health")], await _host.CloseAsync().WaitAsync(Patience));
 
-        Assert.Equal(["health"], await _host.CloseAsync());
+        Assert.Single(await _host.CloseAsync());
         await Assert.ThrowsAsync<ObjectDisposedException>(() => _host.ReloadAsync(CancellationToken.None));
         await Assert.ThrowsAsync<ObjectDisposedException>(() => _host.ConfirmAsync(game, 42, CancellationToken.None));
     }
@@ -401,13 +402,79 @@ public sealed class TrainerHostTests : IAsyncLifetime
         _game.CheckAntiCheat();
         Assert.True(SpinWait.SpinUntil(() => game.State == ConnectionState.Blocked, Patience));
 
-        Assert.Equal(["health"], await _host.CloseAsync().WaitAsync(Patience));
+        Assert.Equal([new PatchLeft("Game", "health", "Health")], await _host.CloseAsync().WaitAsync(Patience));
 
         Assert.Equal(Nops, _game.Memory.Peek(Code, 5));
     }
 
-    private static (JournalEntry Entry, RestoreOutcome Outcome) Recovered(string cheatId, RestoreOutcome outcome) =>
-        (new JournalEntry(7, DateTime.UnixEpoch, cheatId, 0x1000, "01", "90"), outcome);
+    /// <summary>A new session would not know that the cheat is on, and could not switch it off.</summary>
+    [Theory]
+    [InlineData(RestoreOutcome.Failed)]
+    [InlineData(RestoreOutcome.Blocked)]
+    public async Task PatchLeftByAnEarlierRun_NeedsARestartOfTheGame(RestoreOutcome outcome)
+    {
+        _recover = () => [Recovered("left_on", outcome, processId: 42)];
+        _processes.StartTime = DateTime.UnixEpoch;
+        GameConnector game = await StartAsync();
+
+        InvalidOperationException error = await Assert.ThrowsAsync<InvalidOperationException>(
+            () => _host.ConfirmAsync(game, 42, CancellationToken.None));
+
+        Assert.Contains("left_on", error.Message);
+        Assert.Empty(_requests);
+
+        // The same ID, but another process.
+        _processes.StartTime = DateTime.UnixEpoch.AddHours(1);
+        _processes.Run([42]);
+        NextSearch();
+        await _host.ConfirmAsync(game, 42, CancellationToken.None);
+        Assert.Equal(ConnectionState.Attached, game.State);
+        Assert.Empty(await _host.CloseAsync().WaitAsync(Patience));
+    }
+
+    [Fact]
+    public async Task PatchLeftByAnEarlierRun_IsToldWhenClosing()
+    {
+        _recover = () => [Recovered("left_on", RestoreOutcome.Blocked, processId: 42)];
+        await StartAsync();
+
+        Assert.Single(await _host.CloseAsync().WaitAsync(Patience));
+    }
+
+    /// <summary>The game may just have been running the code. Ending a session tries it again for the same reason.</summary>
+    [Fact]
+    public async Task Start_CodeThatIsBusy_IsTriedAgain()
+    {
+        int calls = 0;
+        _recover = () => [Recovered("left_on", ++calls < 3 ? RestoreOutcome.Failed : RestoreOutcome.Restored, processId: 42)];
+        GameConnector game = await StartAsync();
+
+        Assert.Equal(3, calls);
+        Assert.Equal(LogLevel.Info, Assert.Single(_host.Log.Entries, e => e.Message.Contains("left_on")).Level);
+        await _host.ConfirmAsync(game, 42, CancellationToken.None);
+        Assert.Equal(ConnectionState.Attached, game.State);
+    }
+
+    [Fact]
+    public async Task PatchLeftByOneProfile_StopsTheOtherProfileOfTheGame()
+    {
+        Save("second", title: "Second");
+        GameConnector game = await AttachAsync();
+        GameConnector second = _host.Games.Single(g => g.Connector != game).Connector;
+        await game.Cheats!.EnableAsync("health", null, CancellationToken.None);
+        _game.Processes.Add("EasyAntiCheat.exe");
+        _game.CheckAntiCheat();
+        Assert.True(SpinWait.SpinUntil(() => game.State == ConnectionState.Blocked, Patience));
+
+        await Assert.ThrowsAsync<InvalidOperationException>(() => _host.ConfirmAsync(second, 42, CancellationToken.None));
+
+        Assert.Single(_requests);
+        Assert.Single(await _host.CloseAsync().WaitAsync(Patience)); // Once, although both profiles know about it.
+    }
+
+    private static (JournalEntry Entry, RestoreOutcome Outcome) Recovered(
+        string cheatId, RestoreOutcome outcome, int processId = 7) =>
+        (new JournalEntry(processId, DateTime.UnixEpoch, cheatId, 0x1000, "01", "90"), outcome);
 
     private void NextSearch() => _time.Advance(TimeSpan.FromSeconds(1));
 

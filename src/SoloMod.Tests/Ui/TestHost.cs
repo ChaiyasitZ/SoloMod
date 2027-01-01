@@ -1,6 +1,7 @@
 using System.Collections.Concurrent;
 using SoloMod.Core.Diagnostics;
 using SoloMod.Core.Hotkeys;
+using SoloMod.Core.Memory;
 using SoloMod.Core.Sessions;
 using SoloMod.Core.Steam;
 using SoloMod.Tests.Fakes;
@@ -30,7 +31,7 @@ public sealed class TestHost : IAsyncDisposable
         Attach = _ => Task.FromResult(Game.Session);
         Host = new TrainerHost(
             new HostOptions(_directory.File("data"), Profiles, Steam) { ProcessNames = new FakeProcessNameSource() },
-            Processes, Device, _ => new FakeCheatSounds(), _time, _ => [],
+            Processes, Device, _ => new FakeCheatSounds(), _time, _ => Recovered,
             (request, ct) =>
             {
                 Requests.Enqueue(request);
@@ -55,6 +56,9 @@ public sealed class TestHost : IAsyncDisposable
     public ConcurrentQueue<AttachRequest> Requests { get; } = new();
 
     public Func<CancellationToken, Task<TrainerSession>> Attach { get; set; }
+
+    /// <summary>What an earlier run left in the game.</summary>
+    public IReadOnlyList<(JournalEntry Entry, RestoreOutcome Outcome)> Recovered { get; set; } = [];
 
     public TrainerHost Host { get; }
 
@@ -171,7 +175,7 @@ public sealed class TestHost : IAsyncDisposable
         _directory.Dispose();
     }
 
-    private const string Cheats =
+    public const string Cheats =
         """
         { "id": "health", "name": "Health", "type": "aob_patch", "hotkey": "F1", "pattern": "01 02 03 04 05",
           "patch_offset": 0, "expected_bytes": "01 02 03 04 05", "patch_bytes": "90 90 90 90 90" },

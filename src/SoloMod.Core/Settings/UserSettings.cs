@@ -33,7 +33,10 @@ public sealed class UserSettings : ICheatChoices
     private readonly Lock _lock = new();
 
     /// <summary>By game ID and cheat ID.</summary>
-    private readonly Dictionary<string, Dictionary<string, Choice>> _games;
+    private Dictionary<string, Dictionary<string, Choice>> _games;
+
+    /// <summary>There is a file, but it could not be read. Writing now would lose what is in it.</summary>
+    private bool _isUnread;
 
     /// <summary>A damaged file is renamed to "*.corrupt".</summary>
     public UserSettings(string filePath, ActivityLog log)
@@ -65,6 +68,7 @@ public sealed class UserSettings : ICheatChoices
     /// <returns>Null, or the name of the cheat that uses the hotkey already. Nothing is changed then.</returns>
     public string? SetHotkey(GameProfile profile, string cheatId, Hotkey? hotkey)
     {
+        ReadAgain();
         if (hotkey is not null &&
             profile.Cheats.FirstOrDefault(c => c.Id != cheatId && HotkeyOf(profile, c) == hotkey) is { } other)
         {
@@ -79,6 +83,7 @@ public sealed class UserSettings : ICheatChoices
     /// <summary>Goes back to the hotkey of the profile.</summary>
     public void ResetHotkey(GameProfile profile, string cheatId)
     {
+        ReadAgain();
         Change(profile, cheatId, c => c with { Hotkey = null });
         HotkeysChanged?.Invoke(profile.GameId);
     }
@@ -90,6 +95,7 @@ public sealed class UserSettings : ICheatChoices
             throw new ArgumentOutOfRangeException(nameof(value), $"{value} is not a value for \"{cheatId}\".");
         }
 
+        ReadAgain();
         Change(profile, cheatId, c => c with { Value = value.ToString() });
     }
 
@@ -111,6 +117,11 @@ public sealed class UserSettings : ICheatChoices
             }
 
             cheats[cheatId] = change(cheats.GetValueOrDefault(cheatId) ?? new Choice(null, null));
+            if (_isUnread)
+            {
+                return; // ReadAgain has just warned about it.
+            }
+
             try
             {
                 AtomicFile.Write(_filePath, stream => JsonSerializer.Serialize(stream, _games, Options));
@@ -119,6 +130,41 @@ public sealed class UserSettings : ICheatChoices
             {
                 _log.Write(LogLevel.Warning, $"Your settings only last until you close SoloMod, because they cannot be saved: {error.Message}");
             }
+        }
+    }
+
+    /// <summary>If the file could not be read before, another program may have been using it. What was chosen since then wins.</summary>
+    private void ReadAgain()
+    {
+        string[] games;
+        lock (_lock)
+        {
+            if (!_isUnread)
+            {
+                return;
+            }
+
+            Dictionary<string, Dictionary<string, Choice>> chosen = _games;
+            _isUnread = false;
+            _games = Load();
+            foreach ((string gameId, Dictionary<string, Choice> cheats) in chosen)
+            {
+                if (!_games.TryAdd(gameId, cheats))
+                {
+                    foreach ((string cheatId, Choice choice) in cheats)
+                    {
+                        Choice? old = _games[gameId].GetValueOrDefault(cheatId);
+                        _games[gameId][cheatId] = new Choice(choice.Hotkey ?? old?.Hotkey, choice.Value ?? old?.Value);
+                    }
+                }
+            }
+
+            games = _isUnread ? [] : [.. _games.Keys];
+        }
+
+        foreach (string gameId in games)
+        {
+            HotkeysChanged?.Invoke(gameId);
         }
     }
 
@@ -141,7 +187,10 @@ public sealed class UserSettings : ICheatChoices
         }
         catch (Exception error) when (error is IOException or UnauthorizedAccessException)
         {
-            _log.Write(LogLevel.Warning, $"Your settings cannot be read, so those of the profiles are used: {error.Message}");
+            _isUnread = true;
+            _log.Write(
+                LogLevel.Warning,
+                $"Your settings cannot be read, so those of the profiles are used and changes are not saved: {error.Message}");
         }
 
         return [];

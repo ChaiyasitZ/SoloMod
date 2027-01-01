@@ -22,6 +22,9 @@ public sealed record HostedGame(GameConnector Connector, bool IsInstalled, bool 
 /// <summary>Everything except the window: all games with their connections, hotkeys, settings and the log.</summary>
 public sealed class TrainerHost
 {
+    private const int MaxRecoverAttempts = 10;
+    private static readonly TimeSpan RecoverRetryDelay = TimeSpan.FromMilliseconds(100);
+
     private readonly HostOptions _options;
     private readonly IProcessList _processes;
     private readonly IHotkeyDevice _device;
@@ -30,6 +33,7 @@ public sealed class TrainerHost
     private readonly Func<AttachRequest, CancellationToken, Task<TrainerSession>> _attach;
     private readonly ProfileLoader _loader;
 
+    private readonly PatchLeftovers _leftovers = new();
     private readonly CancellationTokenSource _stop = new();
 
     /// <summary>Starting, reloading and closing take turns.</summary>
@@ -40,7 +44,7 @@ public sealed class TrainerHost
     private readonly Lock _lock = new();
     private readonly Dictionary<int, GameConnector> _confirming = [];
     private IReadOnlyList<HostedGame> _games = [];
-    private Task<IReadOnlyList<string>>? _closing;
+    private Task<IReadOnlyList<PatchLeft>>? _closing;
 
     /// <param name="device">Disposed by <see cref="CloseAsync"/>.</param>
     public TrainerHost(
@@ -106,15 +110,15 @@ public sealed class TrainerHost
             }
 
             _started = true;
-            Recover();
+            await RecoverAsync(token).ConfigureAwait(false);
             token.ThrowIfCancellationRequested();
             await UpdateGamesAsync(token).ConfigureAwait(false);
         },
         ct);
 
     /// <summary>
-    /// Reads the profiles and Steam again. Cheats of the profiles that are still there are switched off. A game that is
-    /// attached stays in the list even if its profile is gone.
+    /// Switches all cheats off, and reads the profiles and Steam again. A game that is attached stays in the list even if
+    /// its profile is gone.
     /// </summary>
     public Task ReloadAsync(CancellationToken ct) => InTurnAsync(
         token => _started ? UpdateGamesAsync(token) : throw new InvalidOperationException("Start the host first."), ct);
@@ -162,7 +166,7 @@ public sealed class TrainerHost
     /// result.
     /// </summary>
     /// <returns>The cheats whose code could not be taken out of the game, which should be restarted then.</returns>
-    public Task<IReadOnlyList<string>> CloseAsync()
+    public Task<IReadOnlyList<PatchLeft>> CloseAsync()
     {
         lock (_lock)
         {
@@ -191,12 +195,30 @@ public sealed class TrainerHost
         }
     }
 
-    private void Recover()
+    /// <summary>Keeps trying for about a second while the code is busy, like the end of a session.</summary>
+    private async Task RecoverAsync(CancellationToken ct)
     {
-        IReadOnlyList<(JournalEntry Entry, RestoreOutcome Outcome)> results;
+        var results = new Dictionary<JournalEntry, RestoreOutcome>();
         try
         {
-            results = _recover(new PatchJournal(JournalPath(_options)));
+            var journal = new PatchJournal(JournalPath(_options));
+            for (int attempt = 0; attempt < MaxRecoverAttempts; attempt++)
+            {
+                if (attempt > 0)
+                {
+                    await Task.Delay(RecoverRetryDelay, ct).ConfigureAwait(false);
+                }
+
+                foreach ((JournalEntry entry, RestoreOutcome outcome) in _recover(journal))
+                {
+                    results[entry] = outcome;
+                }
+
+                if (!results.ContainsValue(RestoreOutcome.Failed))
+                {
+                    break;
+                }
+            }
         }
         catch (Exception error) when (error is IOException or UnauthorizedAccessException)
         {
@@ -206,10 +228,17 @@ public sealed class TrainerHost
             return;
         }
 
-        foreach (var cheat in results.GroupBy(r => (r.Entry.ProcessId, r.Entry.CheatId)))
+        foreach (var cheat in results.GroupBy(r => (r.Key.ProcessId, r.Key.ProcessStartTimeUtc, r.Key.CheatId)))
         {
             string code = $"The code that \"{cheat.Key.CheatId}\" changed in an earlier run";
-            (LogLevel level, string text) = cheat.Max(r => r.Outcome) switch
+            RestoreOutcome outcome = cheat.Max(r => r.Value);
+            if (!PatchManager.IsFinal(outcome))
+            {
+                _leftovers.Add(
+                    new ProcessEntry(cheat.Key.ProcessId, false, cheat.Key.ProcessStartTimeUtc), [cheat.Key.CheatId], profile: null);
+            }
+
+            (LogLevel level, string text) = outcome switch
             {
                 RestoreOutcome.Failed or RestoreOutcome.Blocked =>
                     (LogLevel.Error, $"{code} could not be put back. Restart the game."),
@@ -246,9 +275,10 @@ public sealed class TrainerHost
             }
             else
             {
+                connector.Cheats?.DisableAll(); // What cannot be undone stays visible as on.
                 Log.Write(
                     LogLevel.Warning,
-                    $"{connector.Profile.Title}: the old profile stays until the game is closed, because the new one cannot be used.");
+                    $"{connector.Profile.Title}: the old profile stays while the game is attached, because the new one cannot be used. Load again after closing the game.");
                 connectors.Add(connector);
             }
         }
@@ -256,7 +286,7 @@ public sealed class TrainerHost
         List<GameConnector> added =
         [
             .. profiles.Where(p => connectors.TrueForAll(c => c.Profile.GameId != p.GameId))
-                .Select(p => new GameConnector(p, _processes, Log, _time, _attach)),
+                .Select(p => new GameConnector(p, _processes, Log, _time, _attach, _leftovers)),
         ];
         connectors.AddRange(added);
         connectors.Sort((a, b) => StringComparer.CurrentCultureIgnoreCase.Compare(a.Profile.Title, b.Profile.Title));
@@ -323,7 +353,7 @@ public sealed class TrainerHost
         }
     }
 
-    private async Task<IReadOnlyList<string>> CloseGamesAsync()
+    private async Task<IReadOnlyList<PatchLeft>> CloseGamesAsync()
     {
         await _stop.CancelAsync().ConfigureAwait(false);
         await _turn.WaitAsync().ConfigureAwait(false);
@@ -344,6 +374,6 @@ public sealed class TrainerHost
             }
         }
 
-        return [.. games.SelectMany(g => g.PatchesLeft)];
+        return [.. games.SelectMany(g => g.PatchesLeft).Distinct()];
     }
 }

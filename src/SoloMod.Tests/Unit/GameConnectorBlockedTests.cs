@@ -55,7 +55,7 @@ public sealed class GameConnectorBlockedTests : IAsyncLifetime
         await _connector.Cheats!.EnableAsync("health", null, CancellationToken.None);
         Block();
 
-        Assert.Equal(["health"], _connector.PatchesLeft);
+        Assert.Equal([new PatchLeft("Game", "health", "Health")], _connector.PatchesLeft);
         InvalidOperationException error = await Assert.ThrowsAsync<InvalidOperationException>(ConfirmAsync);
         Assert.Contains("health", error.Message);
         Assert.Equal(ConnectionState.Blocked, _connector.State);

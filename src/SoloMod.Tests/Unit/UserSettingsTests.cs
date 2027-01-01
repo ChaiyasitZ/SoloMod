@@ -164,6 +164,38 @@ public sealed class UserSettingsTests : IDisposable
         Assert.NotEmpty(_log.Entries);
     }
 
+    /// <summary>Another program, such as a backup, can have the file open while SoloMod starts.</summary>
+    [Fact]
+    public void FileThatCannotBeReadAtFirst_KeepsWhatIsInIt()
+    {
+        UserSettings earlier = Open();
+        earlier.SetValue(Profile, "gold", GameValue.FromInt32(9));
+        earlier.SetHotkey(Profile, "gold", F2);
+        earlier.SetHotkey(Profile, "food", F3);
+        string before = File.ReadAllText(FilePath);
+        UserSettings settings;
+        using (new FileStream(FilePath, FileMode.Open, FileAccess.Read, FileShare.None))
+        {
+            settings = Open();
+            settings.SetHotkey(Profile, "gold", null);
+            Assert.Null(HotkeyOf(settings, "gold"));
+        }
+
+        Assert.Equal(before, File.ReadAllText(FilePath));
+        var changed = new List<string>();
+        settings.HotkeysChanged += changed.Add;
+
+        settings.SetValue(Profile, "gold", GameValue.FromInt32(7));
+
+        Assert.Contains("game", changed); // The hotkeys from the file count from now on.
+        Assert.All([settings, Open()], s =>
+        {
+            Assert.Equal(GameValue.FromInt32(7), ValueOf(s));
+            Assert.Null(HotkeyOf(s, "gold"));
+            Assert.Equal(F3, HotkeyOf(s, "food"));
+        });
+    }
+
     private static Hotkey? HotkeyOf(UserSettings settings, string id) =>
         settings.HotkeyOf(Profile, Profile.Cheats.Single(c => c.Id == id));
 

@@ -70,7 +70,13 @@ public sealed class AppLifecycleTests
     public async Task Close_NamesTheCheatsThatAreStillInTheGame()
     {
         await using var test = new TestHost();
-        await test.StartAttachedAsync();
+        test.Save("alpha", title: "Alpha", cheats: TestHost.Cheats.Replace("Health", "God mode", StringComparison.Ordinal));
+        test.Save("game");
+        await test.StartWithGameAsync();
+        test.Main.SelectedGame = test.Main.Games.Single(g => g.Title == "Game");
+        test.WaitFor(() => test.View.CanConnect);
+        test.Connect();
+        test.WaitFor(() => test.Cheat("health").CanUse);
         test.Cheat("health").IsOn = true;
         test.WaitFor(() => test.Cheat("health").IsOn);
         test.Game.Memory.BusyCode.Add(TestHost.Code);
@@ -79,7 +85,7 @@ public sealed class AppLifecycleTests
 
         Assert.True(test.Main.IsClosing);
         Assert.False(test.Main.ReloadCommand.IsEnabled);
-        Assert.Equal(["Health"], await close.WaitAsync(TimeSpan.FromSeconds(5)));
+        Assert.Equal(["Game: Health"], await close.WaitAsync(TimeSpan.FromSeconds(5)));
     }
 
     [Fact]

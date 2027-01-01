@@ -38,6 +38,7 @@ public sealed class GameConnector : IAsyncDisposable
     private readonly ActivityLog _log;
     private readonly TimeProvider _time;
     private readonly Func<AttachRequest, CancellationToken, Task<TrainerSession>> _attach;
+    private readonly PatchLeftovers _leftovers;
 
     private readonly Lock _lock = new();
     private readonly Queue<ConnectionState> _unraised = new();
@@ -53,7 +54,9 @@ public sealed class GameConnector : IAsyncDisposable
     private CancellationTokenSource? _attachCancellation;
     private TrainerSession? _session;
     private CheatRunner? _cheats;
-    private IReadOnlyList<string> _patchesLeft = [];
+
+    /// <summary>The process at the moment of <see cref="DisposeAsync"/>, for <see cref="PatchesLeft"/>.</summary>
+    private ProcessEntry? _lastProcess;
 
     /// <summary>Attaches and session ends that are still running. The next attach waits for them.</summary>
     private Task _unfinished = Task.CompletedTask;
@@ -66,13 +69,14 @@ public sealed class GameConnector : IAsyncDisposable
 
     internal GameConnector(
         GameProfile profile, IProcessList processes, ActivityLog log, TimeProvider time,
-        Func<AttachRequest, CancellationToken, Task<TrainerSession>> attach)
+        Func<AttachRequest, CancellationToken, Task<TrainerSession>> attach, PatchLeftovers? leftovers = null)
     {
         Profile = profile;
         _processes = processes;
         _log = log;
         _time = time;
         _attach = attach;
+        _leftovers = leftovers ?? new PatchLeftovers();
     }
 
     /// <summary>Raised in order, one at a time, on a background thread or on the thread that confirms.</summary>
@@ -133,16 +137,16 @@ public sealed class GameConnector : IAsyncDisposable
     }
 
     /// <summary>
-    /// The cheats whose code is still in the game after it was blocked, or after this was disposed. Unless this is empty, the game has to be
-    /// restarted before it can be attached again, because a new session would not know that they are on.
+    /// The cheats whose code is still in the game although no session knows about them. Unless this is empty, the game has
+    /// to be restarted before it can be attached. Stays the same after this was disposed.
     /// </summary>
-    public IReadOnlyList<string> PatchesLeft
+    public IReadOnlyList<PatchLeft> PatchesLeft
     {
         get
         {
             lock (_lock)
             {
-                return _patchesLeft;
+                return (_process ?? _lastProcess) is { } process ? _leftovers.In(process, Profile) : [];
             }
         }
     }
@@ -173,10 +177,10 @@ public sealed class GameConnector : IAsyncDisposable
                 throw new InvalidOperationException($"There is nothing to confirm for process {processId} in the state {_state}.");
             }
 
-            if (_patchesLeft.Count > 0)
+            if (_leftovers.In(_process, Profile) is { Count: > 0 } left)
             {
                 throw new InvalidOperationException(
-                    $"Restart the game first. The code changed by these cheats is still in it: {string.Join(", ", _patchesLeft)}.");
+                    $"Restart the game first. The code changed by these cheats is still in it: {string.Join(", ", left.Select(l => l.CheatId))}.");
             }
 
             var cancellation = CancellationTokenSource.CreateLinkedTokenSource(ct);
@@ -261,6 +265,7 @@ public sealed class GameConnector : IAsyncDisposable
             if (!_disposed)
             {
                 _disposed = true;
+                _lastProcess = _process;
                 Release();
             }
 
@@ -446,7 +451,7 @@ public sealed class GameConnector : IAsyncDisposable
 
         if (session is not null)
         {
-            await CloseAsync(session).ConfigureAwait(false);
+            await CloseAsync(session, new ProcessEntry(processId, false, null)).ConfigureAwait(false);
         }
 
         if (failure is not null)
@@ -474,7 +479,7 @@ public sealed class GameConnector : IAsyncDisposable
             CloseSession();
             if (reason == SessionState.Blocked)
             {
-                _patchesLeft = session.ActivePatches;
+                _leftovers.Add(_process!, session.ActivePatches, Profile); // Before anyone can confirm again.
                 SetState(ConnectionState.Blocked);
             }
             else
@@ -509,11 +514,6 @@ public sealed class GameConnector : IAsyncDisposable
 
         CloseSession();
         _process = null;
-        if (!_disposed)
-        {
-            _patchesLeft = [];
-        }
-
         SetState(ConnectionState.Waiting);
     }
 
@@ -534,10 +534,11 @@ public sealed class GameConnector : IAsyncDisposable
 
         _session = null;
         _cheats = null;
-        _unfinished = Task.WhenAll(_unfinished, Task.Run(() => CloseAsync(session)));
+        ProcessEntry process = _process!;
+        _unfinished = Task.WhenAll(_unfinished, Task.Run(() => CloseAsync(session, process)));
     }
 
-    private async Task CloseAsync(TrainerSession session)
+    private async Task CloseAsync(TrainerSession session, ProcessEntry process)
     {
         await session.DisposeAsync().ConfigureAwait(false);
         foreach ((string id, RestoreOutcome outcome) in session.RestoredPatches)
@@ -560,13 +561,7 @@ public sealed class GameConnector : IAsyncDisposable
             _log.Write(LogLevel.Error, $"{Profile.Title}: the code changed by \"{id}\" could not be put back.");
         }
 
-        lock (_lock)
-        {
-            if (_disposed)
-            {
-                _patchesLeft = [.. _patchesLeft.Union(left)];
-            }
-        }
+        _leftovers.Add(process, left, Profile);
     }
 
     /// <summary>Call this under the lock, and <see cref="RaiseStateChanges"/> after it.</summary>

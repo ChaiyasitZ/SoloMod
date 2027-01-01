@@ -132,7 +132,7 @@ public partial class App : Application
         if (left.Count > 0)
         {
             _shell!.ShowProblem(
-                $"คืนค่าเกมได้ไม่ครบ โค้ดที่แก้ของ cheat ต่อไปนี้ยังอยู่ในเกม: {string.Join(", ", left)}\n\nควรปิดเกมแล้วเปิดใหม่");
+                $"คืนค่าเกมได้ไม่ครบ โค้ดที่แก้ต่อไปนี้ยังอยู่ในเกม\n\n{string.Join("\n", left)}\n\nควรปิดเกมแล้วเปิดใหม่");
         }
 
         _isClosed = true;

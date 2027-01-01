@@ -10,7 +10,7 @@ namespace SoloMod.UI.ViewModels;
 public sealed class GameViewModel : ViewModel
 {
     private sealed record Snapshot(
-        GameProfile Profile, ConnectionState State, IReadOnlyList<string> PatchesLeft, CheatRunner? Runner,
+        GameProfile Profile, ConnectionState State, IReadOnlyList<PatchLeft> PatchesLeft, CheatRunner? Runner,
         IReadOnlyList<CheatState> Cheats);
 
     private readonly Services _services;
@@ -263,7 +263,7 @@ public sealed class GameViewModel : ViewModel
         }
     }
 
-    private void ShowState(ConnectionState state, IReadOnlyList<string> patchesLeft)
+    private void ShowState(ConnectionState state, IReadOnlyList<PatchLeft> patchesLeft)
     {
         State = state;
         bool isElevated = _services.Shell.IsElevated;
@@ -279,14 +279,14 @@ public sealed class GameViewModel : ViewModel
         };
         if (patchesLeft.Count > 0)
         {
-            IEnumerable<string> names = patchesLeft.Select(id => Cheats.FirstOrDefault(c => c.Id == id)?.Name ?? id);
-            Problem = $"โค้ดที่แก้ยังอยู่ในเกม ต้องเปิดเกมใหม่: {string.Join(", ", names)}";
+            Problem = $"โค้ดที่แก้ยังอยู่ในเกม ต้องเปิดเกมใหม่: {string.Join(", ", patchesLeft.Select(l => l.CheatName))}";
         }
 
         VersionWarning = _game.VersionMatches ? null : "เวอร์ชันเกมไม่ตรงกับ Profile";
         CanPlay = state == ConnectionState.Waiting && _game.IsInstalled &&
                   GameLauncher.IsSteamGame(_connector.Profile.SteamAppId);
-        CanConnect = state is ConnectionState.AwaitingConfirmation or ConnectionState.Failed && _question is null;
+        CanConnect = state is ConnectionState.AwaitingConfirmation or ConnectionState.Failed && _question is null &&
+                     patchesLeft.Count == 0;
         ConnectText = state == ConnectionState.Failed ? "ลองใหม่" : "เชื่อมต่อ";
         CanCancel = state == ConnectionState.Attaching && _attaching is not null;
         CanRestartAsAdministrator = state == ConnectionState.AccessDenied && !isElevated;

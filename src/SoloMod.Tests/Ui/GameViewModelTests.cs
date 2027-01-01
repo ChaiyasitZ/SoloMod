@@ -110,6 +110,21 @@ public sealed class GameViewModelTests : IAsyncLifetime
         Assert.Equal(withPatch ? "โค้ดที่แก้ยังอยู่ในเกม ต้องเปิดเกมใหม่: Health" : null, View.Problem);
     }
 
+    [Fact]
+    public async Task CodeLeftByAnEarlierRun_CannotBeConnected()
+    {
+        _test.Recovered =
+            [(new JournalEntry(TestHost.ProcessId, DateTime.UnixEpoch, "health", 0x1000, "01", "90"), RestoreOutcome.Blocked)];
+        _test.Processes.Run([TestHost.ProcessId]);
+        await _test.StartAsync();
+        _test.Search();
+
+        _test.WaitFor(() => View.State == ConnectionState.AwaitingConfirmation && View.Problem is not null);
+
+        Assert.Equal("โค้ดที่แก้ยังอยู่ในเกม ต้องเปิดเกมใหม่: Health", View.Problem);
+        Assert.False(View.CanConnect);
+    }
+
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
