@@ -56,6 +56,7 @@ public sealed class TrainerSession : IAsyncDisposable
     private readonly ConcurrentDictionary<PatchDefinition, PatchMatches> _patchMatches = new();
     private readonly TaskCompletionSource _ended = new(TaskCreationOptions.RunContinuationsAsynchronously);
     private SessionState _state = SessionState.Attached;
+    private IReadOnlyDictionary<string, RestoreOutcome> _restoredPatches = new Dictionary<string, RestoreOutcome>();
 
     internal TrainerSession(IProcessMemory memory, AntiCheatMonitor monitor, SessionOptions options)
     {
@@ -88,6 +89,9 @@ public sealed class TrainerSession : IAsyncDisposable
 
     /// <summary>Patches that are in the game. Whatever is left once the session has ended could not be undone.</summary>
     public IReadOnlyList<string> ActivePatches => _patches.ActiveIds;
+
+    /// <summary>What the end of the session did to the patches that were still on. Complete once it has ended.</summary>
+    public IReadOnlyDictionary<string, RestoreOutcome> RestoredPatches => Volatile.Read(ref _restoredPatches);
 
     public static async Task<TrainerSession> AttachAsync(
         AttachRequest request, SessionOptions options, CancellationToken ct)
@@ -312,6 +316,7 @@ public sealed class TrainerSession : IAsyncDisposable
     /// <summary>Keeps trying for about a second: the code can be busy, and the last anti-cheat check can be out of date.</summary>
     private async Task RestorePatchesAsync()
     {
+        var restored = new Dictionary<string, RestoreOutcome>();
         for (int attempt = 0; attempt < MaxRestoreAttempts && _patches.ActiveIds.Count > 0; attempt++)
         {
             if (attempt > 0)
@@ -321,11 +326,19 @@ public sealed class TrainerSession : IAsyncDisposable
 
             if (_monitor.CheckNow().Status == GuardStatus.Blocked)
             {
-                return;
+                break;
             }
 
-            _patches.RestoreAll();
+            foreach ((string id, RestoreOutcome outcome) in _patches.RestoreAll())
+            {
+                if (PatchManager.IsFinal(outcome))
+                {
+                    restored[id] = outcome;
+                }
+            }
         }
+
+        Volatile.Write(ref _restoredPatches, restored);
     }
 
     /// <summary>The first caller ends the session. Later callers wait until that is done.</summary>

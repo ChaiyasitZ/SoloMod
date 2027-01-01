@@ -5,7 +5,7 @@ namespace SoloMod.Tests.Harness;
 /// <summary>The real process list, without the DummyGames of tests that run at the same time.</summary>
 public sealed class SingleProcessList : IProcessList
 {
-    private readonly SystemProcessList _all = new();
+    private readonly SharedProcessList _all = new(TimeProvider.System);
 
     public int ProcessId { get; set; }
 

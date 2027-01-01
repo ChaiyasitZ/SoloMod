@@ -117,6 +117,19 @@ public sealed class SteamLibraryScannerTests : IDisposable
     }
 
     [Fact]
+    public void BrokenLibraryEntry_IsAProblemButOthersStay()
+    {
+        SaveVdf($"\"libraryfolders\" {{ \"0\" {{ \"path\" \"{Escape(Main)}\" }} \"1\" {{ \"label\" \"\" }} \"2\" {{ \"path\" \"{Escape(Second)}\" }} }}");
+        SaveGame(Main, "10", "First Game", "First");
+        SaveGame(Second, "20", "Second Game", "Second");
+
+        SteamScan scan = SteamLibraryScanner.Scan(Main);
+
+        Assert.Equal(["10", "20"], scan.Games.Select(g => g.AppId));
+        Assert.Contains("libraryfolders.vdf", Assert.Single(scan.Problems));
+    }
+
+    [Fact]
     public void WithoutSteam_ThereIsOnlyAProblem()
     {
         Assert.Single(SteamLibraryScanner.Scan(null).Problems);

@@ -41,13 +41,15 @@ public sealed class GameConnectorIntegrationTests : IDisposable
     }
 
     [Fact]
-    public void SystemProcessList_FindsByFileName()
+    public void ProcessList_FindsByFileName()
     {
-        var processes = new SystemProcessList();
         using DummyGameProcess game = DummyGameProcess.Start();
+        using var real = Process.GetProcessById(game.ProcessId);
+        var expected = new ProcessEntry(game.ProcessId, HasMainWindow: false, real.StartTime.ToUniversalTime());
+        var processes = new SharedProcessList(TimeProvider.System);
 
-        Assert.Contains(new ProcessEntry(game.ProcessId, HasMainWindow: false), processes.Find("DummyGame.exe"));
-        Assert.Contains(new ProcessEntry(game.ProcessId, HasMainWindow: false), processes.Find("dummygame"));
+        Assert.Contains(expected, processes.Find("DummyGame.exe"));
+        Assert.Contains(expected, processes.Find("dummygame"));
         Assert.Empty(processes.Find("no-such-process.exe"));
     }
 

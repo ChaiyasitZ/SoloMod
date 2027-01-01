@@ -12,11 +12,14 @@ public sealed class FakeProcessList : IProcessList
     /// <summary>Runs after the result is fixed but before the caller gets it.</summary>
     public Action? BeforeReturn { get; set; }
 
+    /// <summary>For the processes of the next <see cref="Run"/>.</summary>
+    public DateTime? StartTime { get; set; }
+
     public string? RequestedName { get; private set; }
 
     /// <summary>Without a window unless <paramref name="withWindow"/> is the same ID.</summary>
     public void Run(int[] ids, int withWindow = 0) =>
-        Processes = [.. ids.Select(id => new ProcessEntry(id, id == withWindow))];
+        Processes = [.. ids.Select(id => new ProcessEntry(id, id == withWindow, StartTime))];
 
     public IReadOnlyList<ProcessEntry> Find(string processName)
     {

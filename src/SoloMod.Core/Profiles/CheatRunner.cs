@@ -114,7 +114,10 @@ public sealed class CheatRunner
         }
     }
 
-    /// <summary>What a hotkey does: switches the cheat to its other state, or writes the default value once.</summary>
+    /// <summary>
+    /// What a hotkey does: switches the cheat to its other state, or writes the default value once. A freeze whose value is
+    /// not available stays off, because whoever presses a key in a game cannot see that it would only wait.
+    /// </summary>
     public async Task<TriggerResult> TriggerAsync(string cheatId, CancellationToken ct)
     {
         Cheat cheat = Find(cheatId);
@@ -129,6 +132,11 @@ public sealed class CheatRunner
             if (ActiveCheats.Contains(cheatId))
             {
                 return DisableCore(cheat) ? TriggerResult.Off : TriggerResult.Failed;
+            }
+
+            if (cheat is ValueCheat waiting && !await IsAvailableAsync(waiting, ct).ConfigureAwait(false))
+            {
+                return TriggerResult.Failed;
             }
 
             await (cheat switch
@@ -272,6 +280,18 @@ public sealed class CheatRunner
         return true;
     }
 
+    private async Task<bool> IsAvailableAsync(ValueCheat cheat, CancellationToken ct)
+    {
+        PointerPath path = await GetPathAsync(cheat, ct).ConfigureAwait(false);
+        PointerStatus status = _session.ReadValue(path, cheat.Range.Default.Type).Status;
+        if (status != PointerStatus.Ok)
+        {
+            _log.Write(LogLevel.Warning, $"{cheat.Name}: not on, because the value is not available ({status}).");
+        }
+
+        return status == PointerStatus.Ok;
+    }
+
     private void OnFreezeStateChanged(string cheatId, FreezeState state)
     {
         FreezeState? previous;
@@ -350,6 +370,7 @@ public sealed class CheatRunner
         {
             path = await _session.LocatePointerAsync(((AobPointerCheat)cheat).Pointer, ct).ConfigureAwait(false);
             _locatedPaths.Add(cheat.Id, path);
+            _log.Write(LogLevel.Info, FormattableString.Invariant($"{cheat.Name}: found at {path.ModuleName}+0x{path.BaseOffset:X}."));
         }
 
         return path;

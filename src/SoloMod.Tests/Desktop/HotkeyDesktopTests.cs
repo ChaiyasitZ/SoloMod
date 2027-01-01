@@ -123,16 +123,28 @@ public sealed class HotkeyDesktopTests(DesktopFixture desktop, ITestOutputHelper
 
     public async Task DisposeAsync()
     {
-        if (DesktopFixture.FrontProcessId == Game.ProcessId)
+        // Each step runs even if an earlier one failed, because a key that stays registered would disturb the next test.
+        try
         {
-            DesktopFixture.Switch(Game, Other); // The next test starts from there.
+            if (DesktopFixture.FrontProcessId == Game.ProcessId)
+            {
+                DesktopFixture.Switch(Game, Other); // The next test starts from there.
+            }
         }
-
-        Game.Send("window close");
-        await _service.DisposeAsync();
-        _device.Dispose();
-        await _connector.DisposeAsync();
-        _directory.Dispose();
+        finally
+        {
+            try
+            {
+                Game.Send("window close");
+            }
+            finally
+            {
+                await _service.DisposeAsync();
+                _device.Dispose();
+                await _connector.DisposeAsync();
+                _directory.Dispose();
+            }
+        }
     }
 
     [DesktopTheory]

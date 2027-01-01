@@ -237,6 +237,30 @@ public sealed class HotkeyServiceTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task ClosedConnector_GivesTheKeysBackByItself()
+    {
+        await PlayAsync(_a);
+
+        await _a.Connector.DisposeAsync();
+
+        Assert.Empty(_device.Registered);
+        Assert.Equal([Inactive, Inactive, Inactive], Statuses());
+    }
+
+    /// <summary>In fullscreen the sound is all that the user gets.</summary>
+    [Fact]
+    public async Task FreezeWithoutItsValue_IsAnErrorSound()
+    {
+        await PlayAsync(_a);
+        _a.Game.Memory.RemoveRegion(FakeGame.Base);
+
+        Press(F2);
+
+        WaitForSounds(Error);
+        Assert.Empty(_a.Connector.Cheats!.ActiveCheats);
+    }
+
+    [Fact]
     public async Task Unwatch_GivesTheKeysBack()
     {
         await PlayAsync(_a);

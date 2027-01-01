@@ -200,6 +200,58 @@ public sealed class GameConnectorTests : IAsyncLifetime
         Assert.Equal(Attached, _connector.State);
     }
 
+    /// <summary>Windows gives the number of a closed process to a new one.</summary>
+    [Fact]
+    public async Task SameIdWithAnotherStartTime_IsAnotherProcess()
+    {
+        var start = new DateTime(2027, 1, 1, 0, 0, 0, DateTimeKind.Utc);
+        _processes.StartTime = start;
+        await ConnectAsync();
+
+        _processes.StartTime = null; // Windows did not tell, so nothing is known to have changed.
+        _processes.Run([42]);
+        NextSearch();
+        Assert.Equal(Attached, _connector.State);
+
+        _processes.StartTime = start.AddSeconds(5);
+        _processes.Run([42]);
+        NextSearch();
+        Assert.Equal(AwaitingConfirmation, _connector.State);
+        Assert.Equal([AwaitingConfirmation, Attaching, Attached, Waiting, AwaitingConfirmation], _states);
+        Assert.Single(_requests);
+    }
+
+    [Fact]
+    public async Task EveryConfirmation_IsCleanedUp()
+    {
+        var tokens = new List<CancellationToken>();
+        _attach = async ct =>
+        {
+            tokens.Add(ct);
+            await Task.Delay(Timeout.Infinite, ct);
+            return _game.Session;
+        };
+        _processes.Run([42]);
+        NextSearch();
+        for (int i = 1; i <= 100; i++)
+        {
+            using var cancel = new CancellationTokenSource();
+            Task confirm = _connector.ConfirmSinglePlayerAsync(cancel.Token);
+            WaitFor(() => _requests.Count == i);
+            await cancel.CancelAsync();
+            await Assert.ThrowsAnyAsync<OperationCanceledException>(() => confirm);
+        }
+
+        Task last = ConfirmAsync();
+        WaitFor(() => _requests.Count == 101);
+        _processes.Run([]);
+        NextSearch(); // The game was closed, which cancels in another way.
+        await last;
+
+        Assert.Equal(101, tokens.Count);
+        WaitFor(() => tokens.TrueForAll(IsDisposed));
+    }
+
     [Fact]
     public async Task SeveralProcesses_TheOneWithAWindowIsChosenAndKept()
     {
@@ -361,6 +413,27 @@ public sealed class GameConnectorTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task Close_TellsWhatHappenedToEachPatch()
+    {
+        const ulong code = FakeGame.Base + 0x100;
+        _game.Memory.Poke(code, 1, 2, 3, 4, 5, 6, 7, 8);
+        await ConnectAsync();
+        foreach ((string id, string pattern, int offset) in new[] { ("first", "01 02 03 04", 0), ("second", "05 06 07 08", 0) })
+        {
+            await _game.Session.EnablePatchAsync(
+                new PatchDefinition(id, FakeGame.ModuleName, AobPattern.Parse(pattern), 1, offset, [(byte)(id == "first" ? 1 : 5)], [0x90]),
+                CancellationToken.None);
+        }
+
+        _game.Memory.Poke(code + 4, 0xCC); // Something else changed the second one.
+
+        await _connector.DisposeAsync();
+
+        Assert.Single(_log.Entries, e => e.Level == LogLevel.Info && e.Message.Contains("\"first\"") && e.Message.Contains("put back"));
+        Assert.Single(_log.Entries, e => e.Level == LogLevel.Warning && e.Message.Contains("\"second\"") && e.Message.Contains("left alone"));
+    }
+
+    [Fact]
     public async Task Dispose_EndsTheSessionAndStopsSearching()
     {
         await ConnectAsync();
@@ -371,8 +444,21 @@ public sealed class GameConnectorTests : IAsyncLifetime
         Assert.Null(_connector.Cheats);
         _processes.Run([43]);
         NextSearch();
-        Assert.Equal(3, _states.Count);
+        Assert.Equal([AwaitingConfirmation, Attaching, Attached, Waiting], _states);
         await Assert.ThrowsAnyAsync<InvalidOperationException>(ConfirmAsync);
+    }
+
+    private static bool IsDisposed(CancellationToken token)
+    {
+        try
+        {
+            _ = token.WaitHandle;
+            return false;
+        }
+        catch (ObjectDisposedException)
+        {
+            return true;
+        }
     }
 
     private static void WaitFor(Func<bool> condition) =>

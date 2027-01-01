@@ -158,6 +158,29 @@ public sealed class CheatRunnerTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task Trigger_FreezeWithoutItsValue_FailsAndStaysOff()
+    {
+        _game.Memory.RemoveRegion(FakeGame.Base);
+
+        Assert.Equal(TriggerResult.Failed, await TriggerAsync("stamina"));
+        Assert.Empty(_cheats.ActiveCheats);
+        Assert.Equal(0, _game.Memory.WriteCount);
+        Assert.Single(_log.Entries, e => e.Level == LogLevel.Warning && e.Message.Contains("Stamina"));
+
+        await EnableAsync("stamina"); // On the screen it may wait, because its state is shown there.
+        Assert.Equal(["stamina"], _cheats.ActiveCheats);
+    }
+
+    [Fact]
+    public async Task FoundPointer_IsLoggedOnce()
+    {
+        await TriggerAsync("gold");
+        await TriggerAsync("gold");
+
+        Assert.Single(_log.Entries, e => e.Message.Contains("Gold: found at game.exe+0x800"));
+    }
+
+    [Fact]
     public async Task Trigger_SetsTheDefaultValue()
     {
         Assert.Equal(TriggerResult.Applied, await TriggerAsync("gold"));
@@ -224,9 +247,7 @@ public sealed class CheatRunnerTests : IAsyncLifetime
 
         await cheats.PrepareAsync(CancellationToken.None);
 
-        LogEntry entry = Assert.Single(_log.Entries);
-        Assert.Equal(LogLevel.Warning, entry.Level);
-        Assert.Contains("Health", entry.Message);
+        Assert.Contains("Health", Assert.Single(_log.Entries, e => e.Level == LogLevel.Warning).Message);
         _game.Memory.Poke(FakeGame.Base + 0x200, new byte[10]);
         Assert.Equal(TriggerResult.Applied, await cheats.TriggerAsync("gold", CancellationToken.None));
     }

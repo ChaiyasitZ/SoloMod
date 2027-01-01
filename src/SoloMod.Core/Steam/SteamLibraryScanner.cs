@@ -56,18 +56,20 @@ public static class SteamLibraryScanner
     private static IEnumerable<string> FindLibraries(string steamDirectory, List<string> problems)
     {
         string list = Path.Combine(steamDirectory, "steamapps", "libraryfolders.vdf");
-        List<string> libraries = Try(list, problems, () => ReadLibraries(list)) ?? [];
+        List<VdfNode> entries = Try(list, problems, () => ReadLibraries(list)) ?? [];
+        IEnumerable<string> libraries = entries
+            .Select(e => Try(list, problems, () => Normalize(e.Value ?? Text(e, "path")))).OfType<string>().ToList();
         return libraries.Prepend(Normalize(steamDirectory)).Distinct(StringComparer.OrdinalIgnoreCase);
     }
 
-    private static List<string> ReadLibraries(string file)
+    private static List<VdfNode> ReadLibraries(string file)
     {
         // Each library has a number as its name. Old versions store the path directly, newer ones in a group.
         return
         [
             .. Child(VdfParser.Parse(File.ReadAllText(file)), "libraryfolders").Children
                 .Where(c => c.Key.All(char.IsAsciiDigit))
-                .Select(c => Normalize(c.Value.Value ?? Text(c.Value, "path"))),
+                .Select(c => c.Value),
         ];
     }
 

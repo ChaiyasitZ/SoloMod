@@ -48,8 +48,8 @@ public sealed class GameConnector : IAsyncDisposable
     private int _searching;
     private bool _searchFailed;
 
-    private int? _processId;
-    private int? _endedProcessId;
+    private ProcessEntry? _process;
+    private ProcessEntry? _endedProcess;
     private CancellationTokenSource? _attachCancellation;
     private TrainerSession? _session;
     private CheatRunner? _cheats;
@@ -92,7 +92,7 @@ public sealed class GameConnector : IAsyncDisposable
         {
             lock (_lock)
             {
-                return _session is null ? null : _processId;
+                return _session is null ? null : _process?.Id;
             }
         }
     }
@@ -155,7 +155,7 @@ public sealed class GameConnector : IAsyncDisposable
         lock (_lock)
         {
             ObjectDisposedException.ThrowIf(_disposed, this);
-            if (_processId is not { } processId || _state is ConnectionState.Attaching or ConnectionState.Attached)
+            if (_process is not { Id: var processId } || _state is ConnectionState.Attaching or ConnectionState.Attached)
             {
                 throw new InvalidOperationException($"There is nothing to confirm in the state {_state}.");
             }
@@ -249,12 +249,12 @@ public sealed class GameConnector : IAsyncDisposable
             {
                 _disposed = true;
                 Release();
-                _unraised.Clear();
             }
 
             unfinished = _unfinished;
         }
 
+        RaiseStateChanges();
         if (timer is not null)
         {
             await timer.DisposeAsync().ConfigureAwait(false);
@@ -315,24 +315,24 @@ public sealed class GameConnector : IAsyncDisposable
                 return; // After a reload the result may be about another program.
             }
 
-            if (found.All(p => p.Id != _endedProcessId))
+            if (_endedProcess is not null && !found.Any(_endedProcess.IsSameProcess))
             {
-                _endedProcessId = null;
+                _endedProcess = null;
             }
 
-            if (_processId is not null && found.All(p => p.Id != _processId))
+            if (_process is not null && !found.Any(_process.IsSameProcess))
             {
                 Release();
                 closed = true;
             }
 
-            if (_processId is null)
+            if (_process is null)
             {
-                next = found.Where(p => p.Id != _endedProcessId)
+                next = found.Where(p => _endedProcess is null || !_endedProcess.IsSameProcess(p))
                     .OrderByDescending(p => p.HasMainWindow).ThenBy(p => p.Id).FirstOrDefault();
                 if (next is not null)
                 {
-                    _processId = next.Id;
+                    _process = next;
                     SetState(ConnectionState.AwaitingConfirmation);
                 }
             }
@@ -356,17 +356,19 @@ public sealed class GameConnector : IAsyncDisposable
     {
         await previous.ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing);
 
+        CancellationToken token = cancellation.Token; // The source is disposed as soon as it is cancelled.
         TrainerSession? session = null;
         var result = ConnectionState.Attached;
         Exception? failure = null;
+        bool finished = false;
         try
         {
-            cancellation.Token.ThrowIfCancellationRequested(); // Waiting for the previous session can take a while.
+            token.ThrowIfCancellationRequested(); // Waiting for the previous session can take a while.
             session = await _attach(
-                new AttachRequest(processId, Profile.DefaultModule, SinglePlayerConfirmed: true), cancellation.Token)
+                new AttachRequest(processId, Profile.DefaultModule, SinglePlayerConfirmed: true), token)
                 .ConfigureAwait(false);
         }
-        catch (OperationCanceledException) when (cancellation.IsCancellationRequested)
+        catch (OperationCanceledException) when (token.IsCancellationRequested)
         {
             result = ConnectionState.AwaitingConfirmation;
         }
@@ -392,7 +394,7 @@ public sealed class GameConnector : IAsyncDisposable
             else
             {
                 _attachCancellation = null;
-                if (session is not null && cancellation.IsCancellationRequested)
+                if (session is not null && token.IsCancellationRequested)
                 {
                     result = ConnectionState.AwaitingConfirmation; // Attached, but the confirmation was withdrawn.
                 }
@@ -407,7 +409,13 @@ public sealed class GameConnector : IAsyncDisposable
                 }
 
                 SetState(result);
+                finished = true;
             }
+        }
+
+        if (finished)
+        {
+            cancellation.Dispose(); // Otherwise Release does it.
         }
 
         if (result == ConnectionState.Attached)
@@ -471,17 +479,23 @@ public sealed class GameConnector : IAsyncDisposable
         RaiseStateChanges();
     }
 
+    private static async Task CancelAsync(CancellationTokenSource cancellation)
+    {
+        await cancellation.CancelAsync().ConfigureAwait(false);
+        cancellation.Dispose();
+    }
+
     /// <summary>Call this under the lock. Goes back to the start, whatever the state is.</summary>
     private void Release()
     {
         if (_attachCancellation is not null)
         {
-            _ = _attachCancellation.CancelAsync(); // Not Cancel, which would run foreign code under the lock.
+            _ = CancelAsync(_attachCancellation); // Not Cancel, which would run foreign code under the lock.
             _attachCancellation = null;
         }
 
         CloseSession();
-        _processId = null;
+        _process = null;
         _patchesLeft = [];
         SetState(ConnectionState.Waiting);
     }
@@ -489,8 +503,8 @@ public sealed class GameConnector : IAsyncDisposable
     /// <summary>Call this under the lock. The process may still be listed for a moment, but must not be offered again.</summary>
     private void ForgetProcess()
     {
-        _endedProcessId = _processId;
-        _processId = null;
+        _endedProcess = _process;
+        _process = null;
     }
 
     /// <summary>Call this under the lock.</summary>
@@ -509,6 +523,20 @@ public sealed class GameConnector : IAsyncDisposable
     private async Task CloseAsync(TrainerSession session)
     {
         await session.DisposeAsync().ConfigureAwait(false);
+        foreach ((string id, RestoreOutcome outcome) in session.RestoredPatches)
+        {
+            if (outcome == RestoreOutcome.Conflict)
+            {
+                _log.Write(
+                    LogLevel.Warning,
+                    $"{Profile.Title}: something else had changed the code of \"{id}\", so it was left alone.");
+            }
+            else if (outcome != RestoreOutcome.TargetExited)
+            {
+                _log.Write(LogLevel.Info, $"{Profile.Title}: the code changed by \"{id}\" was put back.");
+            }
+        }
+
         foreach (string id in session.ActivePatches)
         {
             _log.Write(LogLevel.Error, $"{Profile.Title}: the code changed by \"{id}\" could not be put back.");
