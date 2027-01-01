@@ -95,6 +95,8 @@ public sealed class TrainerSession : IAsyncDisposable
             throw new ConsentRequiredException();
         }
 
+        ct.ThrowIfCancellationRequested();
+
         IProcessMemory? memory = null;
         AntiCheatMonitor monitor = AntiCheatMonitor.ForProcess(options.ProcessNames, () => memory);
         try

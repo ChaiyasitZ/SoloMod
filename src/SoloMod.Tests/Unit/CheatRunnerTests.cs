@@ -1,6 +1,8 @@
+using System.Collections.Concurrent;
 using SoloMod.Core.Diagnostics;
 using SoloMod.Core.Memory;
 using SoloMod.Core.Profiles;
+using SoloMod.Core.Safety;
 using SoloMod.Core.Sessions;
 using SoloMod.Tests.Fakes;
 
@@ -99,6 +101,41 @@ public sealed class CheatRunnerTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task Freeze_ThatCannotWrite_IsReportedUntilItWorks()
+    {
+        var states = new ConcurrentQueue<(string, FreezeState)>();
+        _cheats.FreezeStateChanged += (id, state) => states.Enqueue((id, state));
+        _game.Memory.RemoveRegion(FakeGame.Base);
+
+        await EnableAsync("stamina");
+
+        WaitFor(() => _cheats.FreezeStateOf("stamina") == FreezeState.NotReady);
+        WaitFor(() => _log.Entries.Any(e => e.Level == LogLevel.Warning && e.Message.Contains("Stamina")));
+
+        _game.Memory.AddRegion(FakeGame.Base, FakeGame.Size, executable: true);
+        WaitFor(() => _cheats.FreezeStateOf("stamina") == FreezeState.Active);
+        WaitFor(() => states.Count == 2);
+        Assert.Equal([("stamina", FreezeState.NotReady), ("stamina", FreezeState.Active)], states);
+
+        _cheats.Disable("stamina");
+        Assert.Null(_cheats.FreezeStateOf("stamina"));
+    }
+
+    [Fact]
+    public async Task Freeze_WhileTheGuardCannotCheck_IsPaused()
+    {
+        await EnableAsync("stamina");
+        WaitFor(() => _cheats.FreezeStateOf("stamina") == FreezeState.Active);
+
+        _game.Memory.Gate = GuardStatus.CheckFailed;
+        WaitFor(() => _cheats.FreezeStateOf("stamina") == FreezeState.Paused);
+        WaitFor(() => _log.Entries.Any(e => e.Level == LogLevel.Warning && e.Message.Contains("paused")));
+
+        _game.Memory.Gate = GuardStatus.Allowed;
+        WaitFor(() => _cheats.FreezeStateOf("stamina") == FreezeState.Active);
+    }
+
+    [Fact]
     public async Task Failure_IsLoggedWithTheNameOfTheCheat()
     {
         _game.Memory.Poke(Code, 9);
@@ -110,6 +147,9 @@ public sealed class CheatRunnerTests : IAsyncLifetime
         Assert.Contains("Health", entry.Message);
         Assert.Contains("0 times", entry.Message);
     }
+
+    private static void WaitFor(Func<bool> condition) =>
+        Assert.True(SpinWait.SpinUntil(condition, TimeSpan.FromSeconds(2)));
 
     private Task EnableAsync(string id) => _cheats.EnableAsync(id, null, CancellationToken.None);
 }

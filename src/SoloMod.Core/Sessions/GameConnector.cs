@@ -53,6 +53,7 @@ public sealed class GameConnector : IAsyncDisposable
     private CancellationTokenSource? _attachCancellation;
     private TrainerSession? _session;
     private CheatRunner? _cheats;
+    private IReadOnlyList<string> _patchesLeft = [];
 
     /// <summary>Attaches and session ends that are still running. The next attach waits for them.</summary>
     private Task _unfinished = Task.CompletedTask;
@@ -102,6 +103,21 @@ public sealed class GameConnector : IAsyncDisposable
         }
     }
 
+    /// <summary>
+    /// The cheats whose code is still in the game after it was blocked. Unless this is empty, the game has to be
+    /// restarted before it can be attached again, because a new session would not know that they are on.
+    /// </summary>
+    public IReadOnlyList<string> PatchesLeft
+    {
+        get
+        {
+            lock (_lock)
+            {
+                return _patchesLeft;
+            }
+        }
+    }
+
     /// <summary>Starts looking for the game every second.</summary>
     public void Start()
     {
@@ -125,6 +141,12 @@ public sealed class GameConnector : IAsyncDisposable
             if (_processId is not { } processId || _state is ConnectionState.Attaching or ConnectionState.Attached)
             {
                 throw new InvalidOperationException($"There is nothing to confirm in the state {_state}.");
+            }
+
+            if (_patchesLeft.Count > 0)
+            {
+                throw new InvalidOperationException(
+                    $"Restart the game first. The code changed by these cheats is still in it: {string.Join(", ", _patchesLeft)}.");
             }
 
             var cancellation = CancellationTokenSource.CreateLinkedTokenSource(ct);
@@ -310,6 +332,7 @@ public sealed class GameConnector : IAsyncDisposable
         Exception? failure = null;
         try
         {
+            cancellation.Token.ThrowIfCancellationRequested(); // Waiting for the previous session can take a while.
             session = await _attach(
                 new AttachRequest(processId, Profile.DefaultModule, SinglePlayerConfirmed: true), cancellation.Token)
                 .ConfigureAwait(false);
@@ -340,7 +363,11 @@ public sealed class GameConnector : IAsyncDisposable
             else
             {
                 _attachCancellation = null;
-                if (session is not null)
+                if (session is not null && cancellation.IsCancellationRequested)
+                {
+                    result = ConnectionState.AwaitingConfirmation; // Attached, but the confirmation was withdrawn.
+                }
+                else if (session is not null)
                 {
                     _session = session;
                     _cheats = new CheatRunner(session, Profile, _log);
@@ -397,6 +424,7 @@ public sealed class GameConnector : IAsyncDisposable
             CloseSession();
             if (reason == SessionState.Blocked)
             {
+                _patchesLeft = session.ActivePatches;
                 SetState(ConnectionState.Blocked);
             }
             else
@@ -425,6 +453,7 @@ public sealed class GameConnector : IAsyncDisposable
 
         CloseSession();
         _processId = null;
+        _patchesLeft = [];
         SetState(ConnectionState.Waiting);
     }
 

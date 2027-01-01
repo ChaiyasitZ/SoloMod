@@ -288,6 +288,46 @@ public sealed class GameConnectorTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task CancelledBeforeAttaching_DoesNotAttach()
+    {
+        _processes.Run([42]);
+        NextSearch();
+
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(
+            () => _connector.ConfirmSinglePlayerAsync(new CancellationToken(canceled: true)));
+
+        Assert.Empty(_requests);
+        Assert.Equal(AwaitingConfirmation, _connector.State);
+    }
+
+    [Fact]
+    public async Task CancelledWhileAttachingSucceeds_ClosesTheSession()
+    {
+        using var cancel = new CancellationTokenSource();
+        var attached = new TaskCompletionSource<TrainerSession>();
+        _attach = _ => attached.Task;
+        _processes.Run([42]);
+        NextSearch();
+        Task confirm = _connector.ConfirmSinglePlayerAsync(cancel.Token);
+        WaitFor(() => _requests.Count == 1);
+
+        await cancel.CancelAsync();
+        attached.SetResult(_game.Session);
+
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => confirm);
+        Assert.Equal(AwaitingConfirmation, _connector.State);
+        Assert.Null(_connector.Cheats);
+        Assert.Equal(SessionState.Closed, _game.Session.State);
+    }
+
+    [Fact]
+    public async Task Attach_WithACancelledToken_DoesNotOpenTheProcess() =>
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => TrainerSession.AttachAsync(
+            new AttachRequest(int.MaxValue, FakeGame.ModuleName, SinglePlayerConfirmed: true),
+            new SessionOptions("unused.json") { ProcessNames = new FakeProcessNameSource() },
+            new CancellationToken(canceled: true)));
+
+    [Fact]
     public async Task ThrowingHandler_DoesNotStopTheConnector()
     {
         _connector.StateChanged += _ => throw new InvalidOperationException("UI bug");

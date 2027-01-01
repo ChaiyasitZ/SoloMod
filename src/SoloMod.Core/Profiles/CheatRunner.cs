@@ -5,24 +5,49 @@ using SoloMod.Core.Sessions;
 namespace SoloMod.Core.Profiles;
 
 /// <summary>Switches the cheats of one profile in one attached game. One operation runs at a time.</summary>
-public sealed class CheatRunner(TrainerSession session, GameProfile profile, ActivityLog log)
+public sealed class CheatRunner
 {
+    private readonly TrainerSession _session;
+    private readonly GameProfile _profile;
+    private readonly ActivityLog _log;
     private readonly SemaphoreSlim _operation = new(1, 1);
     private readonly Dictionary<string, PointerPath> _locatedPaths = [];
     private readonly Lock _frozenLock = new();
-    private readonly HashSet<string> _frozen = [];
+
+    /// <summary>The freezes that are on. The state is null until the first attempt to write.</summary>
+    private readonly Dictionary<string, FreezeState?> _frozen = [];
     private bool _retired;
+
+    public CheatRunner(TrainerSession session, GameProfile profile, ActivityLog log)
+    {
+        _session = session;
+        _profile = profile;
+        _log = log;
+        session.FreezeStateChanged += OnFreezeStateChanged;
+    }
+
+    /// <summary>Tells whether a freeze really writes. Raised on the freeze loop, so handlers must not wait for the session to end.</summary>
+    public event Action<string, FreezeState>? FreezeStateChanged;
 
     /// <summary>The patches that are in the game and the values that are being frozen.</summary>
     public IReadOnlyCollection<string> ActiveCheats
     {
         get
         {
-            IReadOnlyList<string> patches = session.ActivePatches;
+            IReadOnlyList<string> patches = _session.ActivePatches;
             lock (_frozenLock)
             {
-                return session.State == SessionState.Attached ? [.. patches, .. _frozen] : patches;
+                return _session.State == SessionState.Attached ? [.. patches, .. _frozen.Keys] : patches;
             }
+        }
+    }
+
+    /// <summary>Null when the freeze is off or has not tried to write yet.</summary>
+    public FreezeState? FreezeStateOf(string cheatId)
+    {
+        lock (_frozenLock)
+        {
+            return _session.State == SessionState.Attached ? _frozen.GetValueOrDefault(cheatId) : null;
         }
     }
 
@@ -39,9 +64,9 @@ public sealed class CheatRunner(TrainerSession session, GameProfile profile, Act
             EnsureInRange(cheat, value);
             try
             {
-                return session.SetValue(await GetPathAsync(cheat, ct).ConfigureAwait(false), value);
+                return _session.SetValue(await GetPathAsync(cheat, ct).ConfigureAwait(false), value);
             }
-            catch (InvalidOperationException) when (session.State != SessionState.Attached)
+            catch (InvalidOperationException) when (_session.State != SessionState.Attached)
             {
                 return PointerStatus.SessionEnded;
             }
@@ -49,11 +74,11 @@ public sealed class CheatRunner(TrainerSession session, GameProfile profile, Act
 
         if (status == PointerStatus.Ok)
         {
-            log.Write(LogLevel.Info, $"{cheat.Name}: set to {value}.");
+            _log.Write(LogLevel.Info, $"{cheat.Name}: set to {value}.");
         }
         else
         {
-            log.Write(LogLevel.Warning, $"{cheat.Name}: not set, because the value is not available ({status}).");
+            _log.Write(LogLevel.Warning, $"{cheat.Name}: not set, because the value is not available ({status}).");
         }
 
         return status;
@@ -126,32 +151,80 @@ public sealed class CheatRunner(TrainerSession session, GameProfile profile, Act
     }
 
     private Cheat Find(string cheatId) =>
-        profile.Cheats.FirstOrDefault(c => c.Id == cheatId) ??
+        _profile.Cheats.FirstOrDefault(c => c.Id == cheatId) ??
         throw new ArgumentException($"There is no cheat \"{cheatId}\".", nameof(cheatId));
 
     private async Task<bool> EnablePatchAsync(PatchCheat cheat, CancellationToken ct)
     {
-        if (session.ActivePatches.Contains(cheat.Id))
+        if (_session.ActivePatches.Contains(cheat.Id))
         {
             return false;
         }
 
-        await session.EnablePatchAsync(cheat.Patch, ct).ConfigureAwait(false);
-        log.Write(LogLevel.Info, $"{cheat.Name}: on.");
+        await _session.EnablePatchAsync(cheat.Patch, ct).ConfigureAwait(false);
+        _log.Write(LogLevel.Info, $"{cheat.Name}: on.");
         return true;
     }
 
     private async Task<bool> EnableFreezeAsync(ValueCheat cheat, GameValue value, CancellationToken ct)
     {
         EnsureInRange(cheat, value);
-        session.StartFreeze(cheat.Id, await GetPathAsync(cheat, ct).ConfigureAwait(false), value);
+        PointerPath path = await GetPathAsync(cheat, ct).ConfigureAwait(false);
+
+        // Before the start, because the first state can arrive at once.
+        bool added;
         lock (_frozenLock)
         {
-            _frozen.Add(cheat.Id);
+            added = _frozen.TryAdd(cheat.Id, null);
         }
 
-        log.Write(LogLevel.Info, $"{cheat.Name}: frozen at {value}.");
+        try
+        {
+            _session.StartFreeze(cheat.Id, path, value);
+        }
+        catch when (added)
+        {
+            lock (_frozenLock)
+            {
+                _frozen.Remove(cheat.Id);
+            }
+
+            throw;
+        }
+
+        _log.Write(LogLevel.Info, $"{cheat.Name}: on, to be kept at {value}.");
         return true;
+    }
+
+    private void OnFreezeStateChanged(string cheatId, FreezeState state)
+    {
+        FreezeState? previous;
+        lock (_frozenLock)
+        {
+            if (!_frozen.TryGetValue(cheatId, out previous))
+            {
+                return; // Switched off in the meantime, or it belongs to the runner of a newer profile.
+            }
+
+            _frozen[cheatId] = state;
+        }
+
+        // The end of the session is logged by whoever owns it.
+        string name = Find(cheatId).Name;
+        switch (state)
+        {
+            case FreezeState.NotReady:
+                _log.Write(LogLevel.Warning, $"{name}: waiting, because the value is not available right now.");
+                break;
+            case FreezeState.Paused:
+                _log.Write(LogLevel.Warning, $"{name}: paused, because the anti-cheat check did not succeed.");
+                break;
+            case FreezeState.Active when previous is not null:
+                _log.Write(LogLevel.Info, $"{name}: works again.");
+                break;
+        }
+
+        FreezeStateChanged?.Invoke(cheatId, state);
     }
 
     private bool DisableCore(Cheat cheat)
@@ -164,24 +237,24 @@ public sealed class CheatRunner(TrainerSession session, GameProfile profile, Act
 
         if (wasFrozen)
         {
-            session.StopFreeze(cheat.Id);
-            log.Write(LogLevel.Info, $"{cheat.Name}: off. The current value stays.");
+            _session.StopFreeze(cheat.Id);
+            _log.Write(LogLevel.Info, $"{cheat.Name}: off. The current value stays.");
             return true;
         }
 
-        if (!session.ActivePatches.Contains(cheat.Id))
+        if (!_session.ActivePatches.Contains(cheat.Id))
         {
             return true;
         }
 
-        RestoreOutcome outcome = session.DisablePatch(cheat.Id);
-        if (session.ActivePatches.Contains(cheat.Id))
+        RestoreOutcome outcome = _session.DisablePatch(cheat.Id);
+        if (_session.ActivePatches.Contains(cheat.Id))
         {
-            log.Write(LogLevel.Error, $"{cheat.Name}: still on, because the code could not be put back ({outcome}).");
+            _log.Write(LogLevel.Error, $"{cheat.Name}: still on, because the code could not be put back ({outcome}).");
             return false;
         }
 
-        log.Write(
+        _log.Write(
             outcome == RestoreOutcome.Conflict ? LogLevel.Warning : LogLevel.Info,
             outcome == RestoreOutcome.Conflict
                 ? $"{cheat.Name}: off, but something else had changed the code, so it was left alone."
@@ -199,7 +272,7 @@ public sealed class CheatRunner(TrainerSession session, GameProfile profile, Act
 
         if (!_locatedPaths.TryGetValue(cheat.Id, out PointerPath? path))
         {
-            path = await session.LocatePointerAsync(((AobPointerCheat)cheat).Pointer, ct).ConfigureAwait(false);
+            path = await _session.LocatePointerAsync(((AobPointerCheat)cheat).Pointer, ct).ConfigureAwait(false);
             _locatedPaths.Add(cheat.Id, path);
         }
 
@@ -217,7 +290,7 @@ public sealed class CheatRunner(TrainerSession session, GameProfile profile, Act
         }
         catch (Exception error) when (error is not OperationCanceledException)
         {
-            log.Write(LogLevel.Error, $"{cheat.Name}: {error.Message}");
+            _log.Write(LogLevel.Error, $"{cheat.Name}: {error.Message}");
             throw;
         }
         finally
