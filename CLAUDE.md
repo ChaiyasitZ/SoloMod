@@ -4,7 +4,7 @@ SoloMod: trainer ส่วนตัวสำหรับเกม Steam แบ�
 
 - สเปก: `PRD.md` เป็นแหล่งอ้างอิงหลัก ถ้าโค้ดกับ PRD ขัดกันให้ถามก่อน
 - แผนปัจจุบัน: `docs/superpowers/plans/2027-01-01-phase-3-hotkeys.md`
-- สถานะ: Phase 1 และ 2 เสร็จ (Core engine, Profile, Steam, การเชื่อมต่อเกม) Phase 3 (Hotkey) มีแผนแล้ว รอผู้ใช้อนุมัติก่อนเขียนโค้ด
+- สถานะ: Phase 1 ถึง 3 เสร็จ (Core engine, Profile, Steam, การเชื่อมต่อเกม, Hotkey) ถัดไปคือ Phase 4 (UI) ซึ่งยังไม่มีแผน
 
 ตอบผู้ใช้เป็นภาษาไทย ชื่อในโค้ดและ commit message เป็นภาษาอังกฤษ
 
@@ -15,6 +15,12 @@ SoloMod: trainer ส่วนตัวสำหรับเกม Steam แบ�
 dotnet build SoloMod.slnx
 dotnet test SoloMod.slnx --filter "Category=Unit"
 dotnet test SoloMod.slnx --filter "Category=Integration"
+```
+
+เทส `Category=Desktop` กดปุ่มจริงและยึดหน้าจอราว 30 วินาที **ต้องขอผู้ใช้ก่อนรันทุกครั้ง** ถ้าไม่ตั้งตัวแปรนี้จะถูกข้าม ต้องเปิด NumLock ก่อนรัน
+
+```powershell
+$env:SOLOMOD_DESKTOP_TESTS = "1"; dotnet test SoloMod.slnx --filter "Category=Desktop"
 ```
 
 ไม่ต้องรัน terminal เป็น Admin ถ้าเทสต้องใช้ Admin แปลว่ามีอะไรผิด
@@ -38,6 +44,12 @@ dotnet test SoloMod.slnx --filter "Category=Integration"
 - การอ่านไม่สำเร็จระหว่างเล่นเป็นเรื่องปกติ (โหลดฉาก, เกมปิด) ให้คืนสถานะ ไม่ throw
 - ห้ามใช้ `PROCESS_ALL_ACCESS`
 
+## กฎ Hotkey
+
+- ใช้ `RegisterHotKey` เท่านั้น ห้ามใช้ keyboard hook หรืออ่านปุ่มที่ไม่ได้จอง `SendInput` มีได้เฉพาะใน `SoloMod.Tests`
+- จองปุ่มเฉพาะเมื่อเกม `Attached` และอยู่ด้านหน้า และตรวจหน้าต่างด้านหน้าอีกครั้งตอนรับปุ่ม
+- `Register`, `Unregister` และ event ของ `IHotkeyDevice` อยู่บน thread ของ device เท่านั้น จากที่อื่นให้ใช้ `Post`
+
 ## ข้อตกลงโค้ด
 
 - `SoloMod.Core` ห้ามอ้างอิง WPF
@@ -53,6 +65,8 @@ dotnet test SoloMod.slnx --filter "Category=Integration"
 - `EnumProcessModulesEx` ล้มเหลวด้วย error 299 ได้ตอน process เพิ่งเปิด ให้ retry
 - `CheatRunner.Disable` และ `DisableAll` รอการสแกนที่กำลังทำอยู่ ห้ามเรียกจาก UI thread
 - `StateChanged` ของ `GameConnector` และ `TrainerSession` มาจาก background thread
+- Windows แจ้ง `EVENT_SYSTEM_FOREGROUND` ก่อนที่ `GetForegroundWindow` จะเปลี่ยน ต้องตรวจซ้ำถี่ๆ หลังได้รับแจ้ง
+- `Shift+NumPad` จองได้แต่ไม่มีวันทำงาน เพราะ Windows เปลี่ยนเป็นปุ่มอื่น
 - `SuspendThread` คืนค่าก่อน thread หยุดจริง ต้องเรียก `GetThreadContext` เพื่อรอให้หยุด
 - ไล่ thread ด้วย `NtGetNextThread` เท่านั้น Toolhelp snapshot ทำให้เกมค้างราว 95 ms ต่อการ patch หนึ่งครั้ง
 - `global.json` ตรึง SDK 10 ไว้ แม้เครื่องมี SDK 11 สำหรับ csharp-ls

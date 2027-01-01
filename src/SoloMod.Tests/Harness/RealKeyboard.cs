@@ -6,6 +6,7 @@ namespace SoloMod.Tests.Harness;
 /// <summary>A key by its position on the keyboard, as a real keyboard reports it.</summary>
 public enum PhysicalKey
 {
+    LeftCtrl = 0x1D,
     LeftShift = 0x2A,
     NumPad1 = 0x4F,
 }

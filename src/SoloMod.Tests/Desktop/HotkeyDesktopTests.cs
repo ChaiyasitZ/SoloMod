@@ -140,6 +140,44 @@ public sealed class HotkeyDesktopTests(DesktopFixture desktop, ITestOutputHelper
         }
     }
 
+    /// <summary>Windows announces a new window in front before it is there, so a single look at it is not enough.</summary>
+    [DesktopFact]
+    public async Task SwitchingWindows_IsNoticedAtOnce()
+    {
+        var seen = new ConcurrentQueue<(int ProcessId, long Time)>();
+        _device.ForegroundChanged += () => seen.Enqueue((_device.ForegroundProcessId, Stopwatch.GetTimestamp()));
+        var times = new List<double>();
+
+        async Task MeasureAsync(DummyGameProcess to, Action bringToFront)
+        {
+            await Task.Delay(100);
+            seen.Clear();
+            bringToFront();
+            DesktopFixture.WaitForFront(to, TimeSpan.FromSeconds(5));
+            long switched = Stopwatch.GetTimestamp();
+            WaitFor(() => seen.Any(s => s.ProcessId == to.ProcessId));
+            long noticed = seen.First(s => s.ProcessId == to.ProcessId).Time;
+            times.Add(Math.Max(0, Stopwatch.GetElapsedTime(switched, noticed).TotalMilliseconds));
+        }
+
+        for (int i = 0; i < 5; i++)
+        {
+            await MeasureAsync(Game, () =>
+            {
+                Game.Send("window borderless"); // A window that has just been created is announced the earliest.
+                if (!SpinWait.SpinUntil(() => DesktopFixture.FrontProcessId == Game.ProcessId, 500))
+                {
+                    DesktopFixture.Switch(Other, Game);
+                }
+            });
+            await MeasureAsync(Other, () => DesktopFixture.Switch(Game, Other));
+            Game.Send("window close");
+        }
+
+        output.WriteLine($"switching: maximum {times.Max():F1} ms");
+        Assert.True(times.Max() <= 100, $"Maximum {times.Max():F1} ms.");
+    }
+
     [DesktopFact]
     public async Task OtherProgramInFront_GetsTheKeyAndNothingIsSwitched()
     {
@@ -209,23 +247,27 @@ public sealed class HotkeyDesktopTests(DesktopFixture desktop, ITestOutputHelper
     public async Task ShiftWithTheNumPad_NeverArrives()
     {
         OpenGame("borderless");
-        var key = new Hotkey(HotkeyModifiers.Shift, 0x61);
+        var withShift = new Hotkey(HotkeyModifiers.Shift, 0x61);
+        var withCtrl = new Hotkey(HotkeyModifiers.Control, 0x61);
         var pressed = new ConcurrentQueue<Hotkey>();
         _device.Pressed += pressed.Enqueue;
-        Assert.Equal(HotkeyRegistration.Registered, RunOnDevice(() => _device.Register(key)));
-        try
+        foreach ((Hotkey hotkey, PhysicalKey modifier) in new[] { (withShift, PhysicalKey.LeftShift), (withCtrl, PhysicalKey.LeftCtrl) })
         {
-            RealKeyboard.Down(PhysicalKey.LeftShift, Game.ProcessId);
-            RealKeyboard.Press(PhysicalKey.NumPad1, Game.ProcessId);
-        }
-        finally
-        {
-            RealKeyboard.Up(PhysicalKey.LeftShift);
+            Assert.Equal(HotkeyRegistration.Registered, RunOnDevice(() => _device.Register(hotkey)));
+            try
+            {
+                RealKeyboard.Down(modifier, Game.ProcessId);
+                RealKeyboard.Press(PhysicalKey.NumPad1, Game.ProcessId);
+            }
+            finally
+            {
+                RealKeyboard.Up(modifier);
+            }
+
+            await Task.Delay(300);
         }
 
-        await Task.Delay(300);
-        output.WriteLine($"The window got key 0x{Game.Status().LastKey:X}");
-        Assert.Empty(pressed);
+        Assert.Equal([withCtrl], pressed); // The same way of pressing works with Ctrl.
     }
 
     [DesktopFact]

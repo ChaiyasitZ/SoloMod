@@ -13,6 +13,13 @@ public sealed class WindowsHotkeyDevice : IHotkeyDevice
 {
     private const uint CheckInterval = 1000;
 
+    /// <summary>
+    /// Windows announces a new window in front a little before <see cref="ForegroundProcessId"/> can see it, so after an
+    /// announcement it is checked often for about half a second.
+    /// </summary>
+    private const uint FastCheckInterval = 10;
+    private const int FastChecks = 35;
+
     [ThreadStatic]
     private static WindowsHotkeyDevice? t_current;
 
@@ -25,6 +32,8 @@ public sealed class WindowsHotkeyDevice : IHotkeyDevice
     // Only on the thread.
     private readonly HashSet<Hotkey> _registered = [];
     private int _lastForeground;
+    private nuint _timer;
+    private int _fastChecksLeft;
 
     private volatile bool _isNumLockOn;
 
@@ -128,7 +137,7 @@ public sealed class WindowsHotkeyDevice : IHotkeyDevice
     [UnmanagedCallersOnly(CallConvs = [typeof(CallConvStdcall)])]
     private static void OnForegroundEvent(
         nint hook, uint eventType, nint window, int objectId, int childId, uint threadId, uint time) =>
-        t_current?.ReportForeground();
+        t_current?.OnForegroundAnnounced();
 
     /// <summary>Call this under the lock. One message is enough for many actions; the queue of Windows is limited.</summary>
     private void Enqueue(Action action)
@@ -147,7 +156,7 @@ public sealed class WindowsHotkeyDevice : IHotkeyDevice
         NativeMethods.PeekMessage(out _, 0, 0, 0, 0); // Creates the message queue.
         nint hook = NativeMethods.SetWinEventHook(
             NativeMethods.EventSystemForeground, NativeMethods.EventSystemForeground, 0, &OnForegroundEvent, 0, 0, 0);
-        nuint timer = NativeMethods.SetTimer(0, 0, CheckInterval, 0);
+        _timer = NativeMethods.SetTimer(0, 0, CheckInterval, 0);
         _isNumLockOn = ReadNumLock();
         _lastForeground = ForegroundProcessId;
         ready.Set();
@@ -165,7 +174,12 @@ public sealed class WindowsHotkeyDevice : IHotkeyDevice
                     ReportNumLock();
                     if (ForegroundProcessId != _lastForeground)
                     {
-                        ReportForeground(); // The event was missed, or came before the window was really in front.
+                        ReportForeground();
+                    }
+
+                    if (_fastChecksLeft > 0 && --_fastChecksLeft == 0)
+                    {
+                        _timer = NativeMethods.SetTimer(0, _timer, CheckInterval, 0);
                     }
 
                     RunActions();
@@ -181,7 +195,7 @@ public sealed class WindowsHotkeyDevice : IHotkeyDevice
             Unregister(hotkey);
         }
 
-        NativeMethods.KillTimer(0, timer);
+        NativeMethods.KillTimer(0, _timer);
         NativeMethods.UnhookWinEvent(hook);
         t_current = null;
     }
@@ -205,6 +219,13 @@ public sealed class WindowsHotkeyDevice : IHotkeyDevice
         {
             Guard(action);
         }
+    }
+
+    private void OnForegroundAnnounced()
+    {
+        _fastChecksLeft = FastChecks;
+        _timer = NativeMethods.SetTimer(0, _timer, FastCheckInterval, 0);
+        ReportForeground();
     }
 
     private void ReportForeground()
