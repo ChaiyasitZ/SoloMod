@@ -3,8 +3,8 @@
 SoloMod: trainer ส่วนตัวสำหรับเกม Steam แบบเล่นคนเดียว (Windows x64, .NET 10, WPF)
 
 - สเปก: `PRD.md` เป็นแหล่งอ้างอิงหลัก ถ้าโค้ดกับ PRD ขัดกันให้ถามก่อน
-- แผนปัจจุบัน: `docs/superpowers/plans/2027-01-01-phase-2-profiles-and-steam.md`
-- สถานะ: Phase 1 และ 2 เสร็จ (Core engine, Profile, Steam, การเชื่อมต่อเกม) ถัดไปคือ Phase 3 (Hotkey) ซึ่งยังไม่มีแผน
+- แผนปัจจุบัน: `docs/superpowers/plans/2027-01-01-phase-3-hotkeys.md`
+- สถานะ: Phase 1 และ 2 เสร็จ (Core engine, Profile, Steam, การเชื่อมต่อเกม) Phase 3 (Hotkey) มีแผนแล้ว รอผู้ใช้อนุมัติก่อนเขียนโค้ด
 
 ตอบผู้ใช้เป็นภาษาไทย ชื่อในโค้ดและ commit message เป็นภาษาอังกฤษ
 
