@@ -18,3 +18,11 @@ public sealed class ProcessNotFoundException(int processId)
 
 public sealed class UnsupportedArchitectureException(int processId)
     : Exception($"Process {processId} is not a 64-bit (x64) process.");
+
+/// <summary>The code is not what the cheat expects, so the game was probably updated. Nothing was written.</summary>
+public sealed class CodeMismatchException(nuint address)
+    : Exception($"The code at 0x{address:X} is not the expected code.");
+
+/// <summary>A game thread was inside the code on every attempt. Nothing was written.</summary>
+public sealed class CodeBusyException(nuint address)
+    : Exception($"The code at 0x{address:X} was in use on every attempt.");

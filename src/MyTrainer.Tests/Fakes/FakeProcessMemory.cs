@@ -79,7 +79,13 @@ public sealed class FakeProcessMemory : IProcessMemory
 
     public IReadOnlyList<ModuleInfo> GetModules() => throw new NotImplementedException();
 
-    public IReadOnlyList<MemoryRegion> GetRegions(nuint start, nuint size) => throw new NotImplementedException();
+    public IReadOnlyList<MemoryRegion> GetRegions(nuint start, nuint size) =>
+    [
+        .. _regions
+            .Where(r => r.Base >= start && r.Base + (ulong)r.Data.Length <= start + size)
+            .OrderBy(r => r.Base)
+            .Select(r => new MemoryRegion((nuint)r.Base, (nuint)r.Data.Length, 0, r.Readable, r.Executable)),
+    ];
 
     public void Dispose()
     {

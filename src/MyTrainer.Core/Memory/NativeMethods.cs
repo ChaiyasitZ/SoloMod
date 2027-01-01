@@ -3,6 +3,12 @@ using Microsoft.Win32.SafeHandles;
 
 namespace MyTrainer.Core.Memory;
 
+/// <summary>A thread handle.</summary>
+internal sealed class SafeKernelHandle() : SafeHandleZeroOrMinusOneIsInvalid(ownsHandle: true)
+{
+    protected override bool ReleaseHandle() => NativeMethods.CloseHandle(handle);
+}
+
 /// <summary>Every P/Invoke of the memory engine. Structures use the x64 layout.</summary>
 internal static unsafe partial class NativeMethods
 {
@@ -31,6 +37,17 @@ internal static unsafe partial class NativeMethods
     public const uint PageExecuteRead = 0x20;
     public const uint PageExecuteReadWrite = 0x40;
     public const uint PageExecuteWriteCopy = 0x80;
+
+    public const int StatusNoMoreEntries = unchecked((int)0x8000001A);
+    public const uint ThreadSuspendResume = 0x0002;
+    public const uint ThreadGetContext = 0x0008;
+
+    // The x64 CONTEXT structure. Only the flags and RIP are used.
+    public const uint ContextControl = 0x00100001;
+    public const int ContextSize = 1232;
+    public const int ContextAlignment = 16;
+    public const int ContextFlagsOffset = 0x30;
+    public const int ContextRipOffset = 0xF8;
 
     [StructLayout(LayoutKind.Sequential)]
     public struct ModuleInformation
@@ -82,7 +99,38 @@ internal static unsafe partial class NativeMethods
         SafeProcessHandle process, out long creationTime, out long exitTime, out long kernelTime, out long userTime);
 
     [LibraryImport("kernel32.dll", SetLastError = true)]
-    public static partial uint WaitForSingleObject(SafeProcessHandle handle, uint milliseconds);
+    public static partial uint WaitForSingleObject(SafeHandle handle, uint milliseconds);
+
+    [LibraryImport("kernel32.dll", SetLastError = true)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    public static partial bool VirtualProtectEx(
+        SafeProcessHandle process, nuint address, nuint size, uint newProtect, out uint oldProtect);
+
+    [LibraryImport("kernel32.dll", SetLastError = true)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    public static partial bool FlushInstructionCache(SafeProcessHandle process, nuint baseAddress, nuint size);
+
+    /// <summary>
+    /// Walks the threads of one process, oldest first. Not officially documented, but the documented
+    /// Toolhelp snapshot covers the whole machine and would freeze the game for tens of milliseconds.
+    /// </summary>
+    [LibraryImport("ntdll.dll")]
+    public static partial int NtGetNextThread(
+        SafeProcessHandle process, nint previousThread, uint desiredAccess, uint attributes, uint flags,
+        out SafeKernelHandle thread);
+    [LibraryImport("kernel32.dll", SetLastError = true)]
+    public static partial uint SuspendThread(SafeKernelHandle thread);
+
+    [LibraryImport("kernel32.dll", SetLastError = true)]
+    public static partial uint ResumeThread(SafeKernelHandle thread);
+
+    [LibraryImport("kernel32.dll", SetLastError = true)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    public static partial bool GetThreadContext(SafeKernelHandle thread, byte* context);
+
+    [LibraryImport("kernel32.dll", SetLastError = true)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    public static partial bool CloseHandle(nint handle);
 
     [LibraryImport("kernel32.dll", EntryPoint = "K32EnumProcessModulesEx", SetLastError = true)]
     [return: MarshalAs(UnmanagedType.Bool)]

@@ -11,6 +11,8 @@ public sealed unsafe class ProcessMemory : IProcessMemory
         NativeMethods.ProcessVmRead | NativeMethods.ProcessVmWrite | NativeMethods.ProcessVmOperation |
         NativeMethods.ProcessQueryInformation | NativeMethods.Synchronize;
 
+    private const int MaxCodeWriteAttempts = 20;
+
     private readonly SafeProcessHandle _handle;
     private readonly IWriteGate _gate;
 
@@ -70,8 +72,30 @@ public sealed unsafe class ProcessMemory : IProcessMemory
         return Write(address, source);
     }
 
-    public void WriteCode(nuint address, ReadOnlySpan<byte> expected, ReadOnlySpan<byte> replacement) =>
-        throw new NotSupportedException();
+    public void WriteCode(nuint address, ReadOnlySpan<byte> expected, ReadOnlySpan<byte> replacement)
+    {
+        if (expected.IsEmpty || expected.Length != replacement.Length)
+        {
+            throw new ArgumentException("Expected and replacement code must have the same, non-zero length.");
+        }
+
+        for (int attempt = 0; attempt < MaxCodeWriteAttempts; attempt++)
+        {
+            _gate.EnsureAllowed();
+            using (ThreadSuspender threads = ThreadSuspender.SuspendAll(_handle))
+            {
+                if (!threads.IsAnyThreadInside(address, expected.Length))
+                {
+                    ReplaceCode(address, expected, replacement);
+                    return;
+                }
+            }
+
+            Thread.Sleep(1);
+        }
+
+        throw new CodeBusyException(address);
+    }
 
     public IReadOnlyList<ModuleInfo> GetModules()
     {
@@ -158,6 +182,52 @@ public sealed unsafe class ProcessMemory : IProcessMemory
         {
             return NativeMethods.WriteProcessMemory(_handle, address, buffer, (nuint)source.Length, out nuint written) &&
                    written == (nuint)source.Length;
+        }
+    }
+
+    private void ReplaceCode(nuint address, ReadOnlySpan<byte> expected, ReadOnlySpan<byte> replacement)
+    {
+        byte[] current = new byte[expected.Length];
+        if (!TryRead(address, current))
+        {
+            throw new Win32Exception();
+        }
+
+        if (!expected.SequenceEqual(current))
+        {
+            throw new CodeMismatchException(address);
+        }
+
+        // Each region is unlocked separately, so each gets its own protection back.
+        var unlocked = new List<MemoryRegion>();
+        try
+        {
+            foreach (MemoryRegion region in GetRegions(address, (nuint)expected.Length))
+            {
+                if (!NativeMethods.VirtualProtectEx(
+                        _handle, region.BaseAddress, region.Size, NativeMethods.PageExecuteReadWrite, out _))
+                {
+                    throw new Win32Exception();
+                }
+
+                unlocked.Add(region);
+            }
+
+            if (!Write(address, replacement))
+            {
+                var error = new Win32Exception();
+                Write(address, expected);
+                throw error;
+            }
+        }
+        finally
+        {
+            foreach (MemoryRegion region in unlocked)
+            {
+                NativeMethods.VirtualProtectEx(_handle, region.BaseAddress, region.Size, region.Protect, out _);
+            }
+
+            NativeMethods.FlushInstructionCache(_handle, address, (nuint)expected.Length);
         }
     }
 
