@@ -4,7 +4,7 @@ SoloMod: trainer ส่วนตัวสำหรับเกม Steam แบ�
 
 - สเปก: `PRD.md` เป็นแหล่งอ้างอิงหลัก ถ้าโค้ดกับ PRD ขัดกันให้ถามก่อน
 - แผนปัจจุบัน: `docs/superpowers/plans/2027-01-01-phase-2-profiles-and-steam.md`
-- สถานะ: Phase 1 เสร็จ (Core engine + DummyGame) Phase 2 มีแผนแล้ว รอผู้ใช้อนุมัติก่อนเขียนโค้ด
+- สถานะ: Phase 1 และ 2 เสร็จ (Core engine, Profile, Steam, การเชื่อมต่อเกม) ถัดไปคือ Phase 3 (Hotkey) ซึ่งยังไม่มีแผน
 
 ตอบผู้ใช้เป็นภาษาไทย ชื่อในโค้ดและ commit message เป็นภาษาอังกฤษ
 
@@ -51,6 +51,8 @@ dotnet test SoloMod.slnx --filter "Category=Integration"
 
 - `DummyGame` RVA เปลี่ยนทุกครั้งที่ build ให้อ่านจากคำสั่ง `info` ห้าม hardcode
 - `EnumProcessModulesEx` ล้มเหลวด้วย error 299 ได้ตอน process เพิ่งเปิด ให้ retry
+- `CheatRunner.Disable` และ `DisableAll` รอการสแกนที่กำลังทำอยู่ ห้ามเรียกจาก UI thread
+- `StateChanged` ของ `GameConnector` และ `TrainerSession` มาจาก background thread
 - `SuspendThread` คืนค่าก่อน thread หยุดจริง ต้องเรียก `GetThreadContext` เพื่อรอให้หยุด
 - ไล่ thread ด้วย `NtGetNextThread` เท่านั้น Toolhelp snapshot ทำให้เกมค้างราว 95 ms ต่อการ patch หนึ่งครั้ง
 - `global.json` ตรึง SDK 10 ไว้ แม้เครื่องมี SDK 11 สำหรับ csharp-ls

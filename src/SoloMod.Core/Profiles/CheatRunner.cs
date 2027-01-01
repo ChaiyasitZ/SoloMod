@@ -11,6 +11,7 @@ public sealed class CheatRunner(TrainerSession session, GameProfile profile, Act
     private readonly Dictionary<string, PointerPath> _locatedPaths = [];
     private readonly Lock _frozenLock = new();
     private readonly HashSet<string> _frozen = [];
+    private bool _retired;
 
     /// <summary>The patches that are in the game and the values that are being frozen.</summary>
     public IReadOnlyCollection<string> ActiveCheats
@@ -92,18 +93,13 @@ public sealed class CheatRunner(TrainerSession session, GameProfile profile, Act
     }
 
     /// <summary>Returns the cheats whose patches are still in the game.</summary>
-    public IReadOnlyList<string> DisableAll()
-    {
-        _operation.Wait();
-        try
-        {
-            return [.. ActiveCheats.Where(id => !DisableCore(Find(id)))];
-        }
-        finally
-        {
-            _operation.Release();
-        }
-    }
+    public IReadOnlyList<string> DisableAll() => DisableAll(retire: false);
+
+    /// <summary>
+    /// Like <see cref="DisableAll()"/>, but if nothing is left, no cheat can be switched on here again. Someone may
+    /// still hold this object after its profile was replaced.
+    /// </summary>
+    internal IReadOnlyList<string> Retire() => DisableAll(retire: true);
 
     private static void EnsureInRange(ValueCheat cheat, GameValue value)
     {
@@ -111,6 +107,21 @@ public sealed class CheatRunner(TrainerSession session, GameProfile profile, Act
         {
             throw new ArgumentOutOfRangeException(
                 null, $"{value} ({value.Type}) is not a {cheat.Range.Minimum.Type} from {cheat.Range.Minimum} to {cheat.Range.Maximum}.");
+        }
+    }
+
+    private IReadOnlyList<string> DisableAll(bool retire)
+    {
+        _operation.Wait();
+        try
+        {
+            string[] left = [.. ActiveCheats.Where(id => !DisableCore(Find(id)))];
+            _retired |= retire && left.Length == 0;
+            return left;
+        }
+        finally
+        {
+            _operation.Release();
         }
     }
 
@@ -200,7 +211,9 @@ public sealed class CheatRunner(TrainerSession session, GameProfile profile, Act
         await _operation.WaitAsync(ct).ConfigureAwait(false);
         try
         {
-            return await action().ConfigureAwait(false);
+            return _retired
+                ? throw new InvalidOperationException("The profile was loaded again. Use the new list of cheats.")
+                : await action().ConfigureAwait(false);
         }
         catch (Exception error) when (error is not OperationCanceledException)
         {

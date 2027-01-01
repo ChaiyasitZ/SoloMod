@@ -9,6 +9,9 @@ public sealed class FakeProcessList : IProcessList
 
     public Exception? Failure { get; set; }
 
+    /// <summary>Runs after the result is fixed but before the caller gets it.</summary>
+    public Action? BeforeReturn { get; set; }
+
     public string? RequestedName { get; private set; }
 
     /// <summary>Without a window unless <paramref name="withWindow"/> is the same ID.</summary>
@@ -18,6 +21,8 @@ public sealed class FakeProcessList : IProcessList
     public IReadOnlyList<ProcessEntry> Find(string processName)
     {
         RequestedName = processName;
-        return Failure is null ? Processes : throw Failure;
+        IReadOnlyList<ProcessEntry> result = Failure is null ? Processes : throw Failure;
+        BeforeReturn?.Invoke();
+        return result;
     }
 }

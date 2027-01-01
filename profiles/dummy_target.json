@@ -1,0 +1,54 @@
+{
+  "schema_version": 1,
+  "game_id": "dummy_target",
+  "title": "DummyGame (test target)",
+  "steam_app_id": "0",
+  "architecture": "x64",
+  "process_name": "DummyGame.exe",
+  "default_module": "DummyGame.exe",
+  "cheats": [
+    {
+      "id": "unlimited_health",
+      "name": "Unlimited Health",
+      "type": "aob_patch",
+      "hotkey": "NumPad1",
+      "pattern": "F3 0F 10 41 ?? F3 0F 5C C1 F3 0F 11 41 ?? C3",
+      "patch_offset": 9,
+      "expected_bytes": "F3 0F 11 41 20",
+      "patch_bytes": "90 90 90 90 90"
+    },
+    {
+      "id": "set_gold",
+      "name": "Edit Gold",
+      "type": "aob_pointer",
+      "mode": "set",
+      "hotkey": "NumPad2",
+      "value_type": "int32",
+      // mov rax,[g_world] in src/DummyGame/stub.asm
+      "pattern": "48 8B 05 ?? ?? ?? ?? 48 85 C0 C3 0F 1F 84 00 EF BE AD DE",
+      "displacement_offset": 3,
+      "instruction_end": 7,
+      "offsets": ["0x10", "0x48", "0x24"],
+      "default_value": 99999,
+      "min": 0,
+      "max": 9999999,
+      "step": 100
+    },
+    {
+      "id": "freeze_stamina",
+      "name": "Freeze Stamina",
+      "type": "aob_pointer",
+      "mode": "freeze",
+      "hotkey": "NumPad3",
+      "value_type": "double",
+      "pattern": "48 8B 05 ?? ?? ?? ?? 48 85 C0 C3 0F 1F 84 00 EF BE AD DE",
+      "displacement_offset": 3,
+      "instruction_end": 7,
+      "offsets": ["0x10", "0x48", "0x28"],
+      "default_value": 100.0,
+      "min": 0,
+      "max": 100,
+      "step": 1
+    }
+  ]
+}

@@ -19,7 +19,7 @@ public sealed class GameConnectorIntegrationTests : IDisposable
     {
         var profile = new GameProfile("dummy", "Dummy", "0", null, DummyPaths.ModuleName, DummyPaths.ModuleName, []);
         var options = new SessionOptions(_directory.File("journal.json")) { ProcessNames = new FakeProcessNameSource() };
-        var processes = new OwnProcesses();
+        var processes = new SingleProcessList();
         await using var connector = new GameConnector(
             profile, options, processes, new ActivityLog(TimeProvider.System), TimeProvider.System);
         connector.Start();
@@ -27,7 +27,7 @@ public sealed class GameConnectorIntegrationTests : IDisposable
         for (int round = 0; round < 2; round++)
         {
             using DummyGameProcess game = DummyGameProcess.Start();
-            processes.Id = game.ProcessId;
+            processes.ProcessId = game.ProcessId;
             var watch = Stopwatch.StartNew();
             WaitFor(connector, ConnectionState.AwaitingConfirmation, TimeSpan.FromSeconds(2));
             Assert.Null(connector.Cheats);
@@ -53,14 +53,4 @@ public sealed class GameConnectorIntegrationTests : IDisposable
 
     private static void WaitFor(GameConnector connector, ConnectionState state, TimeSpan timeout) =>
         Assert.True(SpinWait.SpinUntil(() => connector.State == state, timeout), $"Still {connector.State}.");
-
-    /// <summary>The real list, without the DummyGames of tests that run at the same time.</summary>
-    private sealed class OwnProcesses : IProcessList
-    {
-        private readonly SystemProcessList _all = new();
-
-        public int Id { get; set; }
-
-        public IReadOnlyList<ProcessEntry> Find(string processName) => [.. _all.Find(processName).Where(p => p.Id == Id)];
-    }
 }

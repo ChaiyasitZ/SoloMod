@@ -77,7 +77,7 @@ public sealed class GameConnector : IAsyncDisposable
     /// <summary>Raised in order, one at a time, on a background thread or on the thread that confirms.</summary>
     public event Action<ConnectionState>? StateChanged;
 
-    public GameProfile Profile { get; }
+    public GameProfile Profile { get; private set; }
 
     public ConnectionState State
     {
@@ -139,6 +139,54 @@ public sealed class GameConnector : IAsyncDisposable
         await attaching.ConfigureAwait(false);
     }
 
+    /// <summary>
+    /// Switches every cheat off and uses the new version of the profile from then on, without attaching again. If a patch
+    /// cannot be undone, the old profile stays and the IDs of those cheats are returned.
+    /// </summary>
+    public async Task<IReadOnlyList<string>> ReplaceProfileAsync(GameProfile profile)
+    {
+        if (profile.GameId != Profile.GameId)
+        {
+            throw new ArgumentException($"This is the connector of \"{Profile.GameId}\".", nameof(profile));
+        }
+
+        while (true)
+        {
+            CheatRunner? cheats = Cheats;
+            IReadOnlyList<string> left = cheats is null ? [] : await Task.Run(cheats.Retire).ConfigureAwait(false);
+            lock (_lock)
+            {
+                ObjectDisposedException.ThrowIf(_disposed, this);
+                if (_cheats != cheats)
+                {
+                    continue; // The game was closed or attached in the meantime.
+                }
+
+                if (left.Count == 0)
+                {
+                    bool sameProcess = profile.ProcessName.Equals(Profile.ProcessName, StringComparison.OrdinalIgnoreCase);
+                    Profile = profile;
+                    if (!sameProcess)
+                    {
+                        Release();
+                    }
+                    else if (_session is not null)
+                    {
+                        _cheats = new CheatRunner(_session, profile, _log);
+                    }
+                }
+            }
+
+            _log.Write(
+                left.Count == 0 ? LogLevel.Info : LogLevel.Error,
+                left.Count == 0
+                    ? $"{profile.Title}: the profile was loaded again."
+                    : $"{profile.Title}: the old profile stays, because these cheats are still on: {string.Join(", ", left)}.");
+            RaiseStateChanges();
+            return left;
+        }
+    }
+
     public async ValueTask DisposeAsync()
     {
         ITimer? timer;
@@ -173,9 +221,10 @@ public sealed class GameConnector : IAsyncDisposable
 
         try
         {
-            if (FindProcesses() is { } found)
+            string processName = Profile.ProcessName;
+            if (FindProcesses(processName) is { } found)
             {
-                Update(found);
+                Update(processName, found);
             }
         }
         finally
@@ -184,11 +233,11 @@ public sealed class GameConnector : IAsyncDisposable
         }
     }
 
-    private IReadOnlyList<ProcessEntry>? FindProcesses()
+    private IReadOnlyList<ProcessEntry>? FindProcesses(string processName)
     {
         try
         {
-            IReadOnlyList<ProcessEntry> found = _processes.Find(Profile.ProcessName);
+            IReadOnlyList<ProcessEntry> found = _processes.Find(processName);
             _searchFailed = false;
             return found;
         }
@@ -204,15 +253,15 @@ public sealed class GameConnector : IAsyncDisposable
         }
     }
 
-    private void Update(IReadOnlyList<ProcessEntry> found)
+    private void Update(string processName, IReadOnlyList<ProcessEntry> found)
     {
         bool closed = false;
         ProcessEntry? next = null;
         lock (_lock)
         {
-            if (_disposed)
+            if (_disposed || processName != Profile.ProcessName)
             {
-                return;
+                return; // After a reload the result may be about another program.
             }
 
             if (found.All(p => p.Id != _endedProcessId))
