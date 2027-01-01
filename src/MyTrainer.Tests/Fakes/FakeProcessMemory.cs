@@ -32,6 +32,8 @@ public sealed class FakeProcessMemory : IProcessMemory
 
     public Action? BeforeWriteCode { get; set; }
 
+    public Action? BeforeWrite { get; set; }
+
     public void AddRegion(ulong address, int size, bool readable = true, bool executable = false) =>
         _regions.Add(new Region(address, new byte[size], readable, executable));
 
@@ -88,6 +90,7 @@ public sealed class FakeProcessMemory : IProcessMemory
     public bool TryWrite(nuint address, ReadOnlySpan<byte> source)
     {
         EnsureAllowed();
+        BeforeWrite?.Invoke();
         if (HasExited)
         {
             return false;
