@@ -11,6 +11,7 @@
 #include <sstream>
 #include <string>
 #include <thread>
+#include <vector>
 
 struct Stats
 {
@@ -60,6 +61,7 @@ using DamageFunction = void (*)(Stats*, float);
 World* volatile g_world = nullptr;
 std::atomic<bool> g_hammering{false};
 std::atomic<std::int64_t> g_hammer_count{0};
+std::atomic<bool> g_churning{false};
 
 static void ApplyDamage(Stats* stats, float amount)
 {
@@ -126,6 +128,15 @@ static void Hammer()
     }
 }
 
+// Starts and ends threads constantly, so suspending them is tested on threads that are just ending.
+static void Churn()
+{
+    while (g_churning)
+    {
+        std::thread([] {}).join();
+    }
+}
+
 static std::uintptr_t ModuleBase()
 {
     return reinterpret_cast<std::uintptr_t>(GetModuleHandleW(nullptr));
@@ -166,6 +177,7 @@ static void ReplyStatus()
 int main()
 {
     std::thread hammer;
+    std::vector<std::thread> churners;
     Load();
 
     std::string line;
@@ -239,6 +251,15 @@ int main()
                 ok = false;
             }
         }
+        else if (command == "churn")
+        {
+            ok = churners.empty();
+            g_churning = true;
+            for (int i = 0; ok && i < 4; ++i)
+            {
+                churners.emplace_back(Churn);
+            }
+        }
         else
         {
             ok = command == "status";
@@ -260,6 +281,12 @@ int main()
     if (hammer.joinable())
     {
         hammer.join();
+    }
+
+    g_churning = false;
+    for (std::thread& churner : churners)
+    {
+        churner.join();
     }
 
     Unload();

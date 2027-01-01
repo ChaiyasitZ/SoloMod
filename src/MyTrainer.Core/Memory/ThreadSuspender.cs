@@ -1,4 +1,3 @@
-using System.ComponentModel;
 using System.Runtime.InteropServices;
 using Microsoft.Win32.SafeHandles;
 
@@ -15,7 +14,8 @@ internal sealed unsafe class ThreadSuspender : IDisposable
     {
     }
 
-    public static ThreadSuspender SuspendAll(SafeProcessHandle process)
+    /// <summary>Returns null, with everything running again, when a thread could not be stopped because it is ending.</summary>
+    public static ThreadSuspender? TrySuspendAll(SafeProcessHandle process)
     {
         var suspender = new ThreadSuspender();
         try
@@ -23,7 +23,11 @@ internal sealed unsafe class ThreadSuspender : IDisposable
             // New threads join the end of the list, so one pass also catches those started during it.
             while (suspender.OpenNext(process) is { } thread)
             {
-                suspender.Suspend(thread);
+                if (!suspender.TrySuspend(thread))
+                {
+                    suspender.Dispose();
+                    return null;
+                }
             }
 
             return suspender;
@@ -64,35 +68,36 @@ internal sealed unsafe class ThreadSuspender : IDisposable
             : throw new InvalidOperationException($"Could not list the game's threads (NTSTATUS 0x{status:X8}).");
     }
 
-    private void Suspend(SafeKernelHandle thread)
+    private bool TrySuspend(SafeKernelHandle thread)
     {
         if (NativeMethods.SuspendThread(thread) == uint.MaxValue)
         {
-            int error = Marshal.GetLastPInvokeError();
-            if (NativeMethods.WaitForSingleObject(thread, 0) == NativeMethods.WaitObject0)
-            {
-                return; // The thread has ended.
-            }
-
-            throw new Win32Exception(error);
+            // Windows refuses while a thread is ending. Once it has ended there is nothing left to suspend.
+            return NativeMethods.WaitForSingleObject(thread, 0) == NativeMethods.WaitObject0;
         }
 
         // From here on Dispose resumes the thread, whatever happens next.
         _suspended.Add(thread);
-        _instructionPointers.Add(ReadInstructionPointer(thread));
+        if (!TryReadInstructionPointer(thread, out nuint instructionPointer))
+        {
+            return false;
+        }
+
+        _instructionPointers.Add(instructionPointer);
+        return true;
     }
 
     /// <summary>SuspendThread only requests the suspension. Reading the context waits until it has happened.</summary>
-    private static nuint ReadInstructionPointer(SafeKernelHandle thread)
+    private static bool TryReadInstructionPointer(SafeKernelHandle thread, out nuint instructionPointer)
     {
         byte* context = (byte*)NativeMemory.AlignedAlloc(NativeMethods.ContextSize, NativeMethods.ContextAlignment);
         try
         {
             NativeMemory.Clear(context, NativeMethods.ContextSize);
             *(uint*)(context + NativeMethods.ContextFlagsOffset) = NativeMethods.ContextControl;
-            return NativeMethods.GetThreadContext(thread, context)
-                ? *(nuint*)(context + NativeMethods.ContextRipOffset)
-                : throw new Win32Exception();
+            bool read = NativeMethods.GetThreadContext(thread, context);
+            instructionPointer = *(nuint*)(context + NativeMethods.ContextRipOffset);
+            return read;
         }
         finally
         {

@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using MyTrainer.Core.Safety;
 
 namespace MyTrainer.Core.Memory;
@@ -72,7 +73,14 @@ public sealed class FreezeService : IAsyncDisposable
             // Outside the lock, so that handlers may call back into this class.
             foreach ((string id, FreezeState state) in changes)
             {
-                StateChanged?.Invoke(id, state);
+                try
+                {
+                    StateChanged?.Invoke(id, state);
+                }
+                catch (Exception error)
+                {
+                    Trace.TraceError($"A freeze state handler failed: {error}"); // Its bug must not stop the freezing.
+                }
             }
         }
     }

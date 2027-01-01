@@ -28,6 +28,18 @@ public sealed class PatchManager(IProcessMemory memory, PatchJournal journal)
     private readonly Lock _lock = new();
     private readonly Dictionary<string, IReadOnlyList<PatchSite>> _active = [];
 
+    /// <summary>The cheats whose patches are in the game right now.</summary>
+    public IReadOnlyList<string> ActiveIds
+    {
+        get
+        {
+            lock (_lock)
+            {
+                return [.. _active.Keys];
+            }
+        }
+    }
+
     public void Apply(string cheatId, IReadOnlyList<PatchSite> sites)
     {
         lock (_lock)

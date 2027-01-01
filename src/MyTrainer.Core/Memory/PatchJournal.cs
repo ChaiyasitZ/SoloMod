@@ -10,7 +10,12 @@ public sealed record JournalEntry(
 /// </summary>
 public sealed class PatchJournal(string filePath)
 {
-    private static readonly JsonSerializerOptions Options = new() { WriteIndented = true, RespectNullableAnnotations = true };
+    private static readonly JsonSerializerOptions Options = new()
+    {
+        WriteIndented = true,
+        RespectNullableAnnotations = true,
+        RespectRequiredConstructorParameters = true,
+    };
 
     private readonly Lock _lock = new();
 

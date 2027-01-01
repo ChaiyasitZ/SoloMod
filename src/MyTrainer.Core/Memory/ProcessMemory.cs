@@ -12,6 +12,7 @@ public sealed unsafe class ProcessMemory : IProcessMemory
         NativeMethods.ProcessQueryInformation | NativeMethods.Synchronize;
 
     private const int MaxCodeWriteAttempts = 20;
+    private const int MaxModuleListAttempts = 3;
 
     private readonly SafeProcessHandle _handle;
     private readonly IWriteGate _gate;
@@ -31,7 +32,8 @@ public sealed unsafe class ProcessMemory : IProcessMemory
 
     public bool HasExited => NativeMethods.WaitForSingleObject(_handle, 0) == NativeMethods.WaitObject0;
 
-    public static ProcessMemory Open(int processId, IWriteGate gate)
+    /// <summary>Internal, so that other assemblies must go through a session, with its consent and anti-cheat checks.</summary>
+    internal static ProcessMemory Open(int processId, IWriteGate gate)
     {
         SafeProcessHandle handle = NativeMethods.OpenProcess(RequiredAccess, false, processId);
         if (handle.IsInvalid)
@@ -82,9 +84,9 @@ public sealed unsafe class ProcessMemory : IProcessMemory
         for (int attempt = 0; attempt < MaxCodeWriteAttempts; attempt++)
         {
             _gate.EnsureAllowed();
-            using (ThreadSuspender threads = ThreadSuspender.SuspendAll(_handle))
+            using (ThreadSuspender? threads = ThreadSuspender.TrySuspendAll(_handle))
             {
-                if (!threads.IsAnyThreadInside(address, expected.Length))
+                if (threads is not null && !threads.IsAnyThreadInside(address, expected.Length))
                 {
                     ReplaceCode(address, expected, replacement);
                     return;
@@ -99,6 +101,21 @@ public sealed unsafe class ProcessMemory : IProcessMemory
 
     public IReadOnlyList<ModuleInfo> GetModules()
     {
+        // A module that is being unloaded makes the list incomplete for a moment.
+        for (int attempt = 0; attempt < MaxModuleListAttempts; attempt++)
+        {
+            if (TryListModules() is { } modules)
+            {
+                return modules;
+            }
+        }
+
+        return [];
+    }
+
+    /// <summary>Returns null instead of an incomplete list, because the anti-cheat guard relies on seeing everything.</summary>
+    private List<ModuleInfo>? TryListModules()
+    {
         nint[] handles = new nint[256];
         uint needed;
         while (true)
@@ -109,7 +126,7 @@ public sealed unsafe class ProcessMemory : IProcessMemory
                 if (!NativeMethods.EnumProcessModulesEx(
                         _handle, buffer, (uint)(handles.Length * sizeof(nint)), out needed, NativeMethods.ListModules64Bit))
                 {
-                    return [];
+                    return null;
                 }
             }
 
@@ -126,11 +143,13 @@ public sealed unsafe class ProcessMemory : IProcessMemory
         foreach (nint module in handles.AsSpan(0, (int)(needed / sizeof(nint))))
         {
             uint length = NativeMethods.GetModuleBaseName(_handle, module, name, 260);
-            if (length > 0 && NativeMethods.GetModuleInformation(
+            if (length == 0 || !NativeMethods.GetModuleInformation(
                     _handle, module, out NativeMethods.ModuleInformation info, (uint)sizeof(NativeMethods.ModuleInformation)))
             {
-                modules.Add(new ModuleInfo(new string(name, 0, (int)length), info.BaseOfDll, info.SizeOfImage));
+                return null;
             }
+
+            modules.Add(new ModuleInfo(new string(name, 0, (int)length), info.BaseOfDll, info.SizeOfImage));
         }
 
         return modules;

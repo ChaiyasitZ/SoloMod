@@ -178,7 +178,8 @@ public sealed class TrainerSessionTests : DummyGameTestBase
 
             Assert.Equal([SessionState.Blocked], states);
             Assert.Equal(RestoreOutcome.Blocked, session.DisablePatch(NoDamage.Id));
-            Assert.ThrowsAny<InvalidOperationException>(() => session.SetValue(Paths.Gold, GameValue.FromInt32(1)));
+            Assert.Equal(PointerStatus.SessionEnded, session.SetValue(Paths.Gold, GameValue.FromInt32(1)));
+            Assert.Equal([NoDamage.Id], session.ActivePatches);
             Game.Send("spend 99");
             await Task.Delay(200);
             Assert.Equal(9900, Game.Status().Gold);
@@ -197,7 +198,9 @@ public sealed class TrainerSessionTests : DummyGameTestBase
 
         Game.Exit();
 
-        WaitFor(() => session.State == SessionState.Exited);
+        // A UI keeps polling values while the game closes, so that must never throw.
+        WaitFor(() => session.ReadValue(Paths.Gold, GameValueType.Int32).Status == PointerStatus.SessionEnded);
+        Assert.Equal(SessionState.Exited, session.State);
         WaitFor(() => _journal.Load().Count == 0);
     }
 

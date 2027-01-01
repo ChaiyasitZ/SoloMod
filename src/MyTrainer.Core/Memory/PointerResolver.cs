@@ -10,6 +10,9 @@ public enum PointerStatus
     Ok,
     NullPointer,
     Unreadable,
+
+    /// <summary>The trainer is no longer attached to the game.</summary>
+    SessionEnded,
 }
 
 public readonly record struct PointerResolution(PointerStatus Status, nuint Address);

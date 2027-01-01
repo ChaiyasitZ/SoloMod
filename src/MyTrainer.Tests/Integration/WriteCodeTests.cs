@@ -89,6 +89,20 @@ public sealed class WriteCodeTests : DummyGameTestBase
         AssertHammerAlive();
     }
 
+    [Fact]
+    public void WriteCode_WhileThreadsEnd_DoesNotFail()
+    {
+        Game.Send("churn");
+
+        for (int i = 0; i < 150; i++)
+        {
+            Memory.WriteCode(StoreCode, Store, Nops);
+            Memory.WriteCode(StoreCode, Nops, Store);
+        }
+
+        Assert.Equal(90f, Game.Send("damage 10").Hp);
+    }
+
     private void WriteWhenFree(byte[] expected, byte[] replacement)
     {
         for (int attempt = 0; attempt < 50; attempt++)

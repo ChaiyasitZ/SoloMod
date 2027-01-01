@@ -21,6 +21,10 @@ public sealed class AntiCheatMonitor(AntiCheatGuard guard, Func<IReadOnlyList<st
     /// <summary>Raised once, on the thread that ran the check.</summary>
     public event EventHandler<GuardResult>? Blocked;
 
+    /// <summary>Creates a monitor that also looks at the modules of a process, once <paramref name="memory"/> returns it.</summary>
+    internal static AntiCheatMonitor ForProcess(IProcessNameSource processNames, Func<IProcessMemory?> memory) =>
+        new(new AntiCheatGuard(processNames), () => GetModuleNames(memory()), TimeProvider.System);
+
     public void Start() => _timer ??= time.CreateTimer(_ => CheckNow(), null, CheckInterval, CheckInterval);
 
     public GuardResult CheckNow()
@@ -54,6 +58,16 @@ public sealed class AntiCheatMonitor(AntiCheatGuard guard, Func<IReadOnlyList<st
         return result;
     }
 
+    /// <summary>Checks now and throws <see cref="WriteBlockedException"/> unless the result is clean.</summary>
+    internal void CheckNowAndEnsureAllowed()
+    {
+        GuardResult result = CheckNow();
+        if (result.Status != GuardStatus.Allowed)
+        {
+            throw new WriteBlockedException(result);
+        }
+    }
+
     public void EnsureAllowed()
     {
         GuardResult latest;
@@ -73,6 +87,19 @@ public sealed class AntiCheatMonitor(AntiCheatGuard guard, Func<IReadOnlyList<st
     }
 
     public void Dispose() => _timer?.Dispose();
+
+    private static IReadOnlyList<string> GetModuleNames(IProcessMemory? memory)
+    {
+        if (memory is null)
+        {
+            return [];
+        }
+
+        IReadOnlyList<ModuleInfo> modules = memory.GetModules();
+        return modules.Count > 0
+            ? [.. modules.Select(m => m.Name)]
+            : throw new InvalidOperationException("The game's modules cannot be listed.");
+    }
 
     private GuardResult Check()
     {

@@ -50,6 +50,7 @@ public sealed class PatchJournalTests : IDisposable
     [InlineData("")]
     [InlineData("null")]
     [InlineData("[null]")]
+    [InlineData("[{\"ProcessId\":1,\"CheatId\":\"a\",\"Address\":1}]")]
     [InlineData("[{\"ProcessId\":1,\"ProcessStartTimeUtc\":\"2027-01-01T00:00:00Z\",\"CheatId\":\"a\",\"Address\":1,\"OriginalHex\":\"ZZ\",\"ReplacementHex\":\"90\"}]")]
     [InlineData("[{\"ProcessId\":1,\"ProcessStartTimeUtc\":\"2027-01-01T00:00:00Z\",\"CheatId\":\"a\",\"Address\":1,\"OriginalHex\":\"9090\",\"ReplacementHex\":\"90\"}]")]
     public void Load_DamagedFile_IsSetAsideAndEmpty(string content)

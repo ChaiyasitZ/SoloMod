@@ -24,7 +24,7 @@ public interface IProcessMemory : IDisposable
     /// </summary>
     void WriteCode(nuint address, ReadOnlySpan<byte> expected, ReadOnlySpan<byte> replacement);
 
-    /// <summary>Returns an empty list while the process is not ready yet.</summary>
+    /// <summary>Returns every module, or an empty list while they cannot all be listed.</summary>
     IReadOnlyList<ModuleInfo> GetModules();
 
     /// <summary>Returns the committed regions of the range, clipped to it, in address order.</summary>

@@ -25,6 +25,11 @@ public sealed class FakeProcessMemory : IProcessMemory
 
     public int CodeWriteCount { get; private set; }
 
+    public IReadOnlyList<ModuleInfo> Modules { get; set; } = [];
+
+    /// <summary>Used in addition to <see cref="Gate"/> when a test needs the real monitor.</summary>
+    public IWriteGate? WriteGate { get; set; }
+
     public GuardStatus Gate { get; set; } = GuardStatus.Allowed;
 
     /// <summary>Addresses where WriteCode reports that a thread is in the way.</summary>
@@ -128,7 +133,7 @@ public sealed class FakeProcessMemory : IProcessMemory
         CodeWriteCount++;
         Poke(address, replacement.ToArray());
     }
-    public IReadOnlyList<ModuleInfo> GetModules() => throw new NotImplementedException();
+    public IReadOnlyList<ModuleInfo> GetModules() => Modules;
 
     public IReadOnlyList<MemoryRegion> GetRegions(nuint start, nuint size) =>
     [
@@ -144,6 +149,7 @@ public sealed class FakeProcessMemory : IProcessMemory
 
     private void EnsureAllowed()
     {
+        WriteGate?.EnsureAllowed();
         if (Gate != GuardStatus.Allowed)
         {
             throw new WriteBlockedException(new GuardResult(Gate, "test"));

@@ -1,12 +1,18 @@
 using System.ComponentModel;
+using MyTrainer.Core.Safety;
 
 namespace MyTrainer.Core.Memory;
 
 /// <summary>Undoes patches that an earlier run of the trainer left behind in a game that is still running.</summary>
 public static class CrashRecovery
 {
-    /// <param name="open">Opens a process, or returns null when it no longer exists. The result is disposed here.</param>
+    /// <summary>Call this once when the trainer starts. Games with anti-cheat are left alone.</summary>
     public static IReadOnlyList<(JournalEntry Entry, RestoreOutcome Outcome)> Recover(
+        PatchJournal journal, IProcessNameSource processNames) =>
+        Recover(journal, processId => OpenGuarded(processId, processNames));
+
+    /// <param name="open">Opens a process, or returns null when it no longer exists. The result is disposed here.</param>
+    internal static IReadOnlyList<(JournalEntry Entry, RestoreOutcome Outcome)> Recover(
         PatchJournal journal, Func<int, IProcessMemory?> open)
     {
         var results = new List<(JournalEntry Entry, RestoreOutcome Outcome)>();
@@ -26,6 +32,16 @@ public static class CrashRecovery
         return results;
     }
 
+    private static ProcessMemory OpenGuarded(int processId, IProcessNameSource processNames)
+    {
+        ProcessMemory? memory = null;
+        AntiCheatMonitor monitor = AntiCheatMonitor.ForProcess(processNames, () => memory);
+        monitor.CheckNowAndEnsureAllowed();
+        memory = ProcessMemory.Open(processId, monitor);
+        monitor.CheckNow(); // If this is not clean, the gate stays closed and the outcome is Blocked.
+        return memory;
+    }
+
     private static List<(JournalEntry Entry, RestoreOutcome Outcome)> RecoverProcess(
         List<JournalEntry> entries, Func<int, IProcessMemory?> open)
     {
@@ -38,7 +54,7 @@ public static class CrashRecovery
         {
             memory = null; // Gone, or the PID now belongs to a program that never was a supported game.
         }
-        catch (ProcessAccessDeniedException)
+        catch (Exception error) when (error is ProcessAccessDeniedException or WriteBlockedException)
         {
             return SameOutcome(entries, RestoreOutcome.Blocked);
         }

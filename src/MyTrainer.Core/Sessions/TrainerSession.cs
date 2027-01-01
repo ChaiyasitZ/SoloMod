@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using MyTrainer.Core.Memory;
 using MyTrainer.Core.Safety;
 
@@ -38,6 +39,8 @@ public sealed record PatchDefinition(
 public sealed class TrainerSession : IAsyncDisposable
 {
     private const int MaxReportedMatches = 100;
+    private const int MaxRestoreAttempts = 10;
+    private static readonly TimeSpan RestoreRetryDelay = TimeSpan.FromMilliseconds(100);
     private static readonly TimeSpan ModulePollInterval = TimeSpan.FromMilliseconds(250);
     private static readonly TimeSpan ExitPollInterval = TimeSpan.FromMilliseconds(500);
 
@@ -50,7 +53,7 @@ public sealed class TrainerSession : IAsyncDisposable
     private readonly TaskCompletionSource _ended = new(TaskCreationOptions.RunContinuationsAsynchronously);
     private SessionState _state = SessionState.Attached;
 
-    private TrainerSession(IProcessMemory memory, AntiCheatMonitor monitor, SessionOptions options)
+    internal TrainerSession(IProcessMemory memory, AntiCheatMonitor monitor, SessionOptions options)
     {
         _memory = memory;
         _monitor = monitor;
@@ -79,6 +82,9 @@ public sealed class TrainerSession : IAsyncDisposable
         }
     }
 
+    /// <summary>Patches that are in the game. Whatever is left once the session has ended could not be undone.</summary>
+    public IReadOnlyList<string> ActivePatches => _patches.ActiveIds;
+
     public static async Task<TrainerSession> AttachAsync(
         AttachRequest request, SessionOptions options, CancellationToken ct)
     {
@@ -88,14 +94,13 @@ public sealed class TrainerSession : IAsyncDisposable
         }
 
         IProcessMemory? memory = null;
-        var monitor = new AntiCheatMonitor(
-            new AntiCheatGuard(options.ProcessNames), () => GetModuleNames(memory), TimeProvider.System);
+        AntiCheatMonitor monitor = AntiCheatMonitor.ForProcess(options.ProcessNames, () => memory);
         try
         {
-            EnsureNoAntiCheat(monitor);
+            monitor.CheckNowAndEnsureAllowed();
             memory = ProcessMemory.Open(request.ProcessId, monitor);
             await WaitForModuleAsync(memory, request.ModuleName, options.ModuleTimeout, ct).ConfigureAwait(false);
-            EnsureNoAntiCheat(monitor); // Again, now that the game's own modules can be seen.
+            monitor.CheckNowAndEnsureAllowed(); // Again, now that the game's own modules can be seen.
             return new TrainerSession(memory, monitor, options);
         }
         catch
@@ -148,29 +153,15 @@ public sealed class TrainerSession : IAsyncDisposable
         }
     }
 
-    public PointerStatus SetValue(PointerPath path, GameValue value)
-    {
-        PointerResolution target = Resolve(path);
-        if (target.Status != PointerStatus.Ok)
-        {
-            return target.Status;
-        }
-
-        return _memory.TryWrite(target.Address, value.ToBytes()) ? PointerStatus.Ok : PointerStatus.Unreadable;
-    }
+    /// <summary>Writes once. Throws <see cref="WriteBlockedException"/> while the anti-cheat gate is closed.</summary>
+    public PointerStatus SetValue(PointerPath path, GameValue value) => WithTarget(
+        path, address => _memory.TryWrite(address, value.ToBytes()));
 
     public (PointerStatus Status, GameValue? Value) ReadValue(PointerPath path, GameValueType type)
     {
-        PointerResolution target = Resolve(path);
-        if (target.Status != PointerStatus.Ok)
-        {
-            return (target.Status, null);
-        }
-
         byte[] bytes = new byte[GameValue.SizeOf(type)];
-        return _memory.TryRead(target.Address, bytes)
-            ? (PointerStatus.Ok, GameValue.FromBytes(type, bytes))
-            : (PointerStatus.Unreadable, null);
+        PointerStatus status = WithTarget(path, address => _memory.TryRead(address, bytes));
+        return (status, status == PointerStatus.Ok ? GameValue.FromBytes(type, bytes) : null);
     }
 
     public void StartFreeze(string id, PointerPath path, GameValue value)
@@ -183,28 +174,6 @@ public sealed class TrainerSession : IAsyncDisposable
     public bool StopFreeze(string id) => _freezes.Remove(id);
 
     public async ValueTask DisposeAsync() => await EndAsync(SessionState.Closed).ConfigureAwait(false);
-
-    private static void EnsureNoAntiCheat(AntiCheatMonitor monitor)
-    {
-        GuardResult result = monitor.CheckNow();
-        if (result.Status != GuardStatus.Allowed)
-        {
-            throw new WriteBlockedException(result);
-        }
-    }
-
-    private static IReadOnlyList<string> GetModuleNames(IProcessMemory? memory)
-    {
-        if (memory is null)
-        {
-            return [];
-        }
-
-        IReadOnlyList<ModuleInfo> modules = memory.GetModules();
-        return modules.Count > 0
-            ? [.. modules.Select(m => m.Name)]
-            : throw new InvalidOperationException("The game's modules cannot be listed.");
-    }
 
     private static async Task WaitForModuleAsync(
         IProcessMemory memory, string name, TimeSpan timeout, CancellationToken ct)
@@ -231,10 +200,28 @@ public sealed class TrainerSession : IAsyncDisposable
 
     private ModuleInfo FindModule(string name) => FindModule(_memory, name) ?? throw new ModuleNotFoundException(name);
 
-    private PointerResolution Resolve(PointerPath path)
+    /// <summary>Never throws because of the game: loading and closing are normal moments to be asked for a value.</summary>
+    private PointerStatus WithTarget(PointerPath path, Func<nuint, bool> access)
     {
-        EnsureAttached();
-        return PointerResolver.Resolve(_memory, FindModule(path.ModuleName).BaseAddress, path);
+        try
+        {
+            if (State != SessionState.Attached)
+            {
+                return PointerStatus.SessionEnded;
+            }
+
+            if (FindModule(_memory, path.ModuleName) is not { } module)
+            {
+                return PointerStatus.Unreadable;
+            }
+
+            PointerResolution target = PointerResolver.Resolve(_memory, module.BaseAddress, path);
+            return target.Status != PointerStatus.Ok || access(target.Address) ? target.Status : PointerStatus.Unreadable;
+        }
+        catch (ObjectDisposedException)
+        {
+            return PointerStatus.SessionEnded; // It ended between the check and the access.
+        }
     }
 
     private void EnsureAttached()
@@ -265,6 +252,25 @@ public sealed class TrainerSession : IAsyncDisposable
         }
     }
 
+    /// <summary>Keeps trying for about a second: the code can be busy, and the last anti-cheat check can be out of date.</summary>
+    private async Task RestorePatchesAsync()
+    {
+        for (int attempt = 0; attempt < MaxRestoreAttempts && _patches.ActiveIds.Count > 0; attempt++)
+        {
+            if (attempt > 0)
+            {
+                await Task.Delay(RestoreRetryDelay).ConfigureAwait(false);
+            }
+
+            if (_monitor.CheckNow().Status == GuardStatus.Blocked)
+            {
+                return;
+            }
+
+            _patches.RestoreAll();
+        }
+    }
+
     /// <summary>The first caller ends the session. Later callers wait until that is done.</summary>
     private async Task EndAsync(SessionState reason)
     {
@@ -290,8 +296,12 @@ public sealed class TrainerSession : IAsyncDisposable
             await _freezes.DisposeAsync().ConfigureAwait(false);
             if (reason != SessionState.Blocked)
             {
-                _patches.RestoreAll(); // The monitor is still running, because restoring needs an open gate.
+                await RestorePatchesAsync().ConfigureAwait(false);
             }
+        }
+        catch (Exception error)
+        {
+            Trace.TraceError($"Ending the session failed: {error}"); // ActivePatches tells what is left.
         }
         finally
         {

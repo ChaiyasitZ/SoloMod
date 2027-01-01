@@ -1,4 +1,5 @@
 using MyTrainer.Core.Memory;
+using MyTrainer.Tests.Fakes;
 using MyTrainer.Tests.Harness;
 
 namespace MyTrainer.Tests.Integration;
@@ -61,6 +62,20 @@ public sealed class PatchRestoreTests : DummyGameTestBase
 
         Assert.Equal(RestoreOutcome.Restored, Assert.Single(results).Outcome);
         Assert.Equal(90f, Game.Send("damage 10").Hp);
+    }
+
+    [Fact]
+    public void Recover_WithAntiCheatRunning_LeavesTheGameAlone()
+    {
+        _patches.Apply("health", [Site]);
+
+        var blocked = CrashRecovery.Recover(_journal, new FakeProcessNameSource("vgc.exe"));
+        Assert.Equal(RestoreOutcome.Blocked, Assert.Single(blocked).Outcome);
+        Assert.Equal(Nops, Read(Site.Address, 5));
+
+        var restored = CrashRecovery.Recover(_journal, new FakeProcessNameSource());
+        Assert.Equal(RestoreOutcome.Restored, Assert.Single(restored).Outcome);
+        Assert.Equal(Store, Read(Site.Address, 5));
     }
 
     [Fact]
