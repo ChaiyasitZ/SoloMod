@@ -108,7 +108,7 @@ public sealed class TestHost : IAsyncDisposable
         }
 
         await Main.StartAsync();
-        WaitFor(() => Main.SelectedGame is not null);
+        WaitFor(() => Main.SelectedGame is not null && Main.ReloadCommand.IsEnabled);
     }
 
     public async Task StartWithGameAsync()

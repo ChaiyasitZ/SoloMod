@@ -229,7 +229,7 @@ public sealed class GameViewModelTests : IAsyncLifetime
 
         _test.Main.ReloadCommand.Execute(null);
 
-        _test.WaitFor(() => _test.Main.Games.Count == 1);
+        _test.WaitFor(() => _test.Main.Games.Count == 1 && _test.Main.ReloadCommand.IsEnabled);
         Assert.Equal("B", View.Title);
         _test.Delete("b");
         _test.Main.ReloadCommand.Execute(null);
