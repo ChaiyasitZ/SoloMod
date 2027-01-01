@@ -45,3 +45,7 @@ public sealed class PatternMatchException(int expected, int found)
 
     public int Found { get; } = found;
 }
+
+/// <summary>The instruction that was found does not lead to a place inside its own module.</summary>
+public sealed class PointerTargetException(nuint instruction)
+    : Exception($"The instruction at 0x{instruction:X} does not point into its module.");

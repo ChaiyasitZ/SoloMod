@@ -1,5 +1,7 @@
+using System.Buffers.Binary;
 using System.Diagnostics;
 using SoloMod.Core.Memory;
+using SoloMod.Core.Profiles;
 using SoloMod.Core.Safety;
 
 namespace SoloMod.Core.Sessions;
@@ -116,14 +118,7 @@ public sealed class TrainerSession : IAsyncDisposable
         () =>
         {
             EnsureAttached();
-            IReadOnlyList<nuint> matches = AobScanner.Scan(
-                _memory, FindModule(patch.ModuleName), patch.Pattern,
-                Math.Max(patch.ExpectedMatches + 1, MaxReportedMatches), ct);
-            if (matches.Count != patch.ExpectedMatches)
-            {
-                throw new PatternMatchException(patch.ExpectedMatches, matches.Count);
-            }
-
+            IReadOnlyList<nuint> matches = Scan(FindModule(patch.ModuleName), patch.Pattern, patch.ExpectedMatches, ct);
             PatchSite[] sites =
             [
                 .. matches.Select(match => new PatchSite(
@@ -152,6 +147,28 @@ public sealed class TrainerSession : IAsyncDisposable
             };
         }
     }
+
+    /// <summary>Finds a pointer that moves with every game update. The result stays valid as long as the module is loaded.</summary>
+    public Task<PointerPath> LocatePointerAsync(AobPointerDefinition pointer, CancellationToken ct) => Task.Run(
+        () =>
+        {
+            EnsureAttached();
+            ModuleInfo module = FindModule(pointer.ModuleName);
+            nuint match = Scan(module, pointer.Pattern, expectedMatches: 1, ct)[0];
+            byte[] displacement = new byte[sizeof(int)];
+            if (!_memory.TryRead(match + (nuint)pointer.DisplacementOffset, displacement))
+            {
+                throw new PointerTargetException(match);
+            }
+
+            // Relative to the module, a target in front of it is negative instead of wrapping around.
+            long offset = (long)(match - module.BaseAddress) + pointer.InstructionEnd +
+                          BinaryPrimitives.ReadInt32LittleEndian(displacement);
+            return offset >= 0 && offset + sizeof(ulong) <= (long)module.Size
+                ? new PointerPath(pointer.ModuleName, offset, pointer.Offsets)
+                : throw new PointerTargetException(match);
+        },
+        ct);
 
     /// <summary>Writes once. Throws <see cref="WriteBlockedException"/> while the anti-cheat gate is closed.</summary>
     public PointerStatus SetValue(PointerPath path, GameValue value) => WithTarget(
@@ -197,6 +214,15 @@ public sealed class TrainerSession : IAsyncDisposable
 
     private static ModuleInfo? FindModule(IProcessMemory memory, string name) =>
         memory.GetModules().FirstOrDefault(m => m.Name.Equals(name, StringComparison.OrdinalIgnoreCase));
+
+    private IReadOnlyList<nuint> Scan(ModuleInfo module, AobPattern pattern, int expectedMatches, CancellationToken ct)
+    {
+        IReadOnlyList<nuint> matches = AobScanner.Scan(
+            _memory, module, pattern, Math.Max(expectedMatches + 1, MaxReportedMatches), ct);
+        return matches.Count == expectedMatches
+            ? matches
+            : throw new PatternMatchException(expectedMatches, matches.Count);
+    }
 
     private ModuleInfo FindModule(string name) => FindModule(_memory, name) ?? throw new ModuleNotFoundException(name);
 

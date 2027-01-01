@@ -58,6 +58,7 @@ extern "C" __declspec(allocate(".stub")) const std::uint8_t kDuplicateStubB[] = 
 
 using DamageFunction = void (*)(Stats*, float);
 
+extern "C" World* volatile g_world; // Also used by stub.asm.
 World* volatile g_world = nullptr;
 std::atomic<bool> g_hammering{false};
 std::atomic<std::int64_t> g_hammer_count{0};
