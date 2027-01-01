@@ -1,5 +1,6 @@
 using System.Collections.Concurrent;
 using SoloMod.Core.Diagnostics;
+using SoloMod.Core.Hotkeys;
 using SoloMod.Core.Memory;
 using SoloMod.Core.Profiles;
 using SoloMod.Core.Safety;
@@ -136,6 +137,115 @@ public sealed class CheatRunnerTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task Trigger_TogglesAPatch()
+    {
+        Assert.Equal(TriggerResult.On, await TriggerAsync("health"));
+        Assert.Equal(Nops, _game.Memory.Peek(Code, 5));
+
+        Assert.Equal(TriggerResult.Off, await TriggerAsync("health"));
+        Assert.Equal(Original, _game.Memory.Peek(Code, 5));
+    }
+
+    [Fact]
+    public async Task Trigger_TogglesAFreeze_AndLeavesTheValue()
+    {
+        Assert.Equal(TriggerResult.On, await TriggerAsync("stamina"));
+        WaitFor(() => _cheats.FreezeStateOf("stamina") == FreezeState.Active);
+
+        Assert.Equal(TriggerResult.Off, await TriggerAsync("stamina"));
+        Assert.Empty(_cheats.ActiveCheats);
+        Assert.Equal(5, BitConverter.ToInt32(_game.Memory.Peek(FakeGame.Base + 0x900, 4)));
+    }
+
+    [Fact]
+    public async Task Trigger_SetsTheDefaultValue()
+    {
+        Assert.Equal(TriggerResult.Applied, await TriggerAsync("gold"));
+        Assert.Equal(5, BitConverter.ToInt32(_game.Memory.Peek(FakeGame.Base + 0x800, 4)));
+
+        _game.Memory.IsClosing = true;
+        Assert.Equal(TriggerResult.Failed, await TriggerAsync("gold"));
+    }
+
+    [Fact]
+    public async Task Trigger_PatchThatCannotBeUndone_Fails()
+    {
+        await TriggerAsync("health");
+        _game.Memory.BusyCode.Add(Code);
+
+        Assert.Equal(TriggerResult.Failed, await TriggerAsync("health"));
+
+        Assert.Equal(["health"], _cheats.ActiveCheats);
+        _game.Memory.BusyCode.Clear();
+    }
+
+    [Fact]
+    public async Task Trigger_TwiceAtOnce_SwitchesOnAndOff()
+    {
+        TriggerResult[] results = await Task.WhenAll(TriggerAsync("health"), TriggerAsync("health"));
+
+        Assert.Equal([TriggerResult.On, TriggerResult.Off], results.Order());
+        Assert.Equal(Original, _game.Memory.Peek(Code, 5));
+    }
+
+    [Fact]
+    public async Task Prepare_SearchesEarlyAndWritesNothing()
+    {
+        CheatRunner cheats = WithHotkeys();
+        await cheats.PrepareAsync(CancellationToken.None);
+        Assert.Equal((0, 0), (_game.Memory.WriteCount, _game.Memory.CodeWriteCount));
+
+        int before = _game.Memory.ReadCount;
+        await cheats.EnableAsync("health", null, CancellationToken.None);
+
+        Assert.InRange(_game.Memory.ReadCount - before, 0, 5);
+        Assert.Equal(Nops, _game.Memory.Peek(Code, 5));
+
+        // The other pattern was found as well, so it may disappear now.
+        _game.Memory.Poke(FakeGame.Base + 0x200, new byte[10]);
+        Assert.Equal(TriggerResult.Applied, await cheats.TriggerAsync("gold", CancellationToken.None));
+    }
+
+    [Fact]
+    public async Task Prepare_WithoutHotkeys_SearchesNothing()
+    {
+        int before = _game.Memory.ReadCount;
+
+        await _cheats.PrepareAsync(CancellationToken.None);
+
+        Assert.Equal(before, _game.Memory.ReadCount);
+    }
+
+    [Fact]
+    public async Task Prepare_MissingPattern_IsAWarningAndOthersAreFound()
+    {
+        _game.Memory.Poke(Code, 9);
+        CheatRunner cheats = WithHotkeys();
+
+        await cheats.PrepareAsync(CancellationToken.None);
+
+        LogEntry entry = Assert.Single(_log.Entries);
+        Assert.Equal(LogLevel.Warning, entry.Level);
+        Assert.Contains("Health", entry.Message);
+        _game.Memory.Poke(FakeGame.Base + 0x200, new byte[10]);
+        Assert.Equal(TriggerResult.Applied, await cheats.TriggerAsync("gold", CancellationToken.None));
+    }
+
+    [Fact]
+    public async Task Prepare_CodeChangedAfterwards_IsRefusedAndThenSearchedAgain()
+    {
+        CheatRunner cheats = WithHotkeys();
+        await cheats.PrepareAsync(CancellationToken.None);
+        _game.Memory.Poke(Code, 9);
+        _game.Memory.Poke(Code + 0x40, Original);
+
+        await Assert.ThrowsAsync<CodeMismatchException>(() => cheats.TriggerAsync("health", CancellationToken.None));
+        Assert.Equal(TriggerResult.On, await cheats.TriggerAsync("health", CancellationToken.None));
+
+        Assert.Equal(Nops, _game.Memory.Peek(Code + 0x40, 5));
+    }
+
+    [Fact]
     public async Task Failure_IsLoggedWithTheNameOfTheCheat()
     {
         _game.Memory.Poke(Code, 9);
@@ -147,6 +257,13 @@ public sealed class CheatRunnerTests : IAsyncLifetime
         Assert.Contains("Health", entry.Message);
         Assert.Contains("0 times", entry.Message);
     }
+
+    private CheatRunner WithHotkeys() => new(
+        _game.Session,
+        Profile with { Cheats = [.. Profile.Cheats.Select((c, i) => c with { Hotkey = new Hotkey(HotkeyModifiers.None, 0x70 + i) })] },
+        _log);
+
+    private Task<TriggerResult> TriggerAsync(string id) => _cheats.TriggerAsync(id, CancellationToken.None);
 
     private static void WaitFor(Func<bool> condition) =>
         Assert.True(SpinWait.SpinUntil(condition, TimeSpan.FromSeconds(2)));

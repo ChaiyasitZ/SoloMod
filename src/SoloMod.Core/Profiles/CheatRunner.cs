@@ -4,6 +4,18 @@ using SoloMod.Core.Sessions;
 
 namespace SoloMod.Core.Profiles;
 
+public enum TriggerResult
+{
+    On,
+    Off,
+
+    /// <summary>The value was written once.</summary>
+    Applied,
+
+    /// <summary>The value is not available right now, or the patch could not be undone.</summary>
+    Failed,
+}
+
 /// <summary>Switches the cheats of one profile in one attached game. One operation runs at a time.</summary>
 public sealed class CheatRunner
 {
@@ -99,6 +111,70 @@ public sealed class CheatRunner
                 break;
             default:
                 throw new ArgumentException($"\"{cheatId}\" cannot be switched on.", nameof(cheatId));
+        }
+    }
+
+    /// <summary>What a hotkey does: switches the cheat to its other state, or writes the default value once.</summary>
+    public async Task<TriggerResult> TriggerAsync(string cheatId, CancellationToken ct)
+    {
+        Cheat cheat = Find(cheatId);
+        if (cheat is ValueCheat { Mode: ValueMode.Set } value)
+        {
+            PointerStatus status = await SetAsync(cheatId, value.Range.Default, ct).ConfigureAwait(false);
+            return status == PointerStatus.Ok ? TriggerResult.Applied : TriggerResult.Failed;
+        }
+
+        return await RunAsync(cheat, async () =>
+        {
+            if (ActiveCheats.Contains(cheatId))
+            {
+                return DisableCore(cheat) ? TriggerResult.Off : TriggerResult.Failed;
+            }
+
+            await (cheat switch
+            {
+                PatchCheat patch => EnablePatchAsync(patch, ct),
+                ValueCheat freeze => EnableFreezeAsync(freeze, freeze.Range.Default, ct),
+                _ => throw new ArgumentException($"\"{cheatId}\" cannot be switched on.", nameof(cheatId)),
+            }).ConfigureAwait(false);
+            return TriggerResult.On;
+        }, ct).ConfigureAwait(false);
+    }
+
+    /// <summary>
+    /// Searches the patterns of all cheats with a hotkey, so that the first press does not have to wait for it.
+    /// Changes nothing in the game. A pattern that is missing is searched again when the cheat is used.
+    /// </summary>
+    public async Task PrepareAsync(CancellationToken ct)
+    {
+        foreach (Cheat cheat in _profile.Cheats.Where(c => c.Hotkey is not null))
+        {
+            await _operation.WaitAsync(ct).ConfigureAwait(false);
+            try
+            {
+                if (_retired || _session.State != SessionState.Attached)
+                {
+                    return;
+                }
+
+                await (cheat switch
+                {
+                    PatchCheat patch => _session.LocatePatchAsync(patch.Patch, ct),
+                    ValueCheat value => GetPathAsync(value, ct),
+                    _ => Task.CompletedTask,
+                }).ConfigureAwait(false);
+            }
+            catch (Exception error) when (error is not OperationCanceledException)
+            {
+                if (_session.State == SessionState.Attached)
+                {
+                    _log.Write(LogLevel.Warning, $"{cheat.Name}: may not work. {error.Message}");
+                }
+            }
+            finally
+            {
+                _operation.Release();
+            }
         }
     }
 

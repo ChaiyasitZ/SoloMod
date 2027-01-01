@@ -94,6 +94,22 @@ public sealed class CheatRunnerIntegrationTests : DummyGameTestBase, IAsyncLifet
         Assert.Equal(90f, Game.Send("damage 10").Hp);
     }
 
+    [Fact]
+    public async Task Trigger_TogglesEveryKindOfCheat()
+    {
+        Assert.Equal(TriggerResult.On, await TriggerAsync("no_damage"));
+        Assert.Equal(TriggerResult.On, await TriggerAsync("freeze_stamina"));
+        Assert.Equal(TriggerResult.Applied, await TriggerAsync("set_gold"));
+        WaitFor(() => Game.Status().Stamina == 80);
+        DummyStatus status = Game.Send("damage 10");
+        Assert.Equal((100f, 999), (status.Hp, status.Gold));
+
+        Assert.Equal(TriggerResult.Off, await TriggerAsync("no_damage"));
+        Assert.Equal(TriggerResult.Off, await TriggerAsync("freeze_stamina"));
+        Assert.Empty(_cheats.ActiveCheats);
+        Assert.Equal(90f, Game.Send("damage 10").Hp);
+    }
+
     [Theory]
     [InlineData("set_gold")]
     [InlineData("missing")]
@@ -109,6 +125,8 @@ public sealed class CheatRunnerIntegrationTests : DummyGameTestBase, IAsyncLifet
 
     private static void WaitFor(Func<bool> condition) =>
         Assert.True(SpinWait.SpinUntil(condition, TimeSpan.FromSeconds(2)));
+
+    private Task<TriggerResult> TriggerAsync(string id) => _cheats.TriggerAsync(id, CancellationToken.None);
 
     private Task EnableAsync(string id) => _cheats.EnableAsync(id, null, CancellationToken.None);
 

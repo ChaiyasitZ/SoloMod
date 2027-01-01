@@ -1,4 +1,5 @@
 using System.Buffers.Binary;
+using System.Collections.Concurrent;
 using System.Diagnostics;
 using SoloMod.Core.Memory;
 using SoloMod.Core.Profiles;
@@ -52,6 +53,7 @@ public sealed class TrainerSession : IAsyncDisposable
     private readonly FreezeService _freezes;
     private readonly PeriodicTimer _exitTimer = new(ExitPollInterval);
     private readonly Lock _stateLock = new();
+    private readonly ConcurrentDictionary<PatchDefinition, IReadOnlyList<nuint>> _patchMatches = new();
     private readonly TaskCompletionSource _ended = new(TaskCreationOptions.RunContinuationsAsynchronously);
     private SessionState _state = SessionState.Attached;
 
@@ -115,12 +117,17 @@ public sealed class TrainerSession : IAsyncDisposable
         }
     }
 
+    /// <summary>
+    /// Searches for the code without changing it, so that <see cref="EnablePatchAsync"/> is fast later. The code does not
+    /// move while the game runs, and it is compared again before every write.
+    /// </summary>
+    public Task LocatePatchAsync(PatchDefinition patch, CancellationToken ct) => Task.Run(() => FindMatches(patch, ct), ct);
+
     /// <summary>Finds and patches the code. Either every match is patched or none.</summary>
     public Task EnablePatchAsync(PatchDefinition patch, CancellationToken ct) => Task.Run(
         () =>
         {
-            EnsureAttached();
-            IReadOnlyList<nuint> matches = Scan(FindModule(patch.ModuleName), patch.Pattern, patch.ExpectedMatches, ct);
+            IReadOnlyList<nuint> matches = FindMatches(patch, ct);
             PatchSite[] sites =
             [
                 .. matches.Select(match => new PatchSite(
@@ -131,7 +138,15 @@ public sealed class TrainerSession : IAsyncDisposable
             lock (_stateLock)
             {
                 EnsureAttached();
-                _patches.Apply(patch.Id, sites);
+                try
+                {
+                    _patches.Apply(patch.Id, sites);
+                }
+                catch (CodeMismatchException)
+                {
+                    _patchMatches.TryRemove(patch, out _); // Something changed the code, so search again next time.
+                    throw;
+                }
             }
         },
         ct);
@@ -224,6 +239,13 @@ public sealed class TrainerSession : IAsyncDisposable
         return matches.Count == expectedMatches
             ? matches
             : throw new PatternMatchException(expectedMatches, matches.Count);
+    }
+
+    private IReadOnlyList<nuint> FindMatches(PatchDefinition patch, CancellationToken ct)
+    {
+        EnsureAttached();
+        return _patchMatches.GetOrAdd(
+            patch, p => Scan(FindModule(p.ModuleName), p.Pattern, p.ExpectedMatches, ct));
     }
 
     private ModuleInfo FindModule(string name) => FindModule(_memory, name) ?? throw new ModuleNotFoundException(name);
